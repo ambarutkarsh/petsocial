@@ -451,6 +451,30 @@ export type Database = {
         }
         Relationships: []
       }
+      dinofy_usage_log: {
+        Row: {
+          created_at: string
+          id: string
+          ip_hash: string | null
+          success: boolean
+          user_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          ip_hash?: string | null
+          success?: boolean
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          ip_hash?: string | null
+          success?: boolean
+          user_id?: string | null
+        }
+        Relationships: []
+      }
       document_shares: {
         Row: {
           access_count: number
@@ -2336,6 +2360,7 @@ export type Database = {
           phone: string | null
           pin_code: string | null
           post_count: number | null
+          signup_source: Json | null
           state: string | null
           updated_at: string | null
           username: string | null
@@ -2360,6 +2385,7 @@ export type Database = {
           phone?: string | null
           pin_code?: string | null
           post_count?: number | null
+          signup_source?: Json | null
           state?: string | null
           updated_at?: string | null
           username?: string | null
@@ -2384,6 +2410,7 @@ export type Database = {
           phone?: string | null
           pin_code?: string | null
           post_count?: number | null
+          signup_source?: Json | null
           state?: string | null
           updated_at?: string | null
           username?: string | null
@@ -3621,6 +3648,7 @@ export type Database = {
           phone: string | null
           pin_code: string | null
           post_count: number | null
+          signup_source: Json | null
           state: string | null
           updated_at: string | null
           username: string | null
