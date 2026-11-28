@@ -8,9 +8,9 @@ import { useGuestPopup } from "@/contexts/GuestPopupContext";
 import { lookupDinoByDetection, type Dino, type Species } from "@/lib/dinofyData";
 import { trackEvent } from "@/lib/analytics";
 import { setReturnPath } from "@/lib/returnPath";
+import { isAdminEmail } from "@/lib/admin";
 import SEO from "@/components/SEO";
 
-const ADMIN_EMAIL = "ambarutkarsh@gmail.com";
 const GUEST_KEY = "dinofy_guest_generation_count";
 const LAST_RESULT_KEY = "petosauras_dinofy_last_result";
 const GUEST_LIMIT = 1;
@@ -257,7 +257,7 @@ const DinofyScreen = () => {
     runDetection(compressed);
   };
 
-  const isAdmin = user?.email?.toLowerCase() === ADMIN_EMAIL;
+  const isAdmin = isAdminEmail(user?.email);
 
   const generate = async () => {
     if (!detection || !petPhoto) return;

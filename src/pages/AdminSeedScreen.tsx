@@ -9,8 +9,7 @@ import { Loader2, Trash2 } from "lucide-react";
 import { DocumentIcon, PetCareIcon, ProfileIcon } from "@/components/icons/PetosauraIcons";
 
 import AdminLayout from "@/components/admin/AdminLayout";
-
-const ADMIN_EMAIL = "petosauras@gmail.com";
+import { isAdminEmail } from "@/lib/admin";
 
 const FALLBACK_IMAGES = [
   "https://images.unsplash.com/photo-1587300003388-59208cc962cb?w=600",
@@ -90,7 +89,7 @@ const AdminSeedScreen = () => {
   const [log, setLog] = useState<string[]>([]);
   const [statusLoading, setStatusLoading] = useState(true);
 
-  const isAdmin = user?.email === ADMIN_EMAIL;
+  const isAdmin = isAdminEmail(user?.email);
 
   useEffect(() => {
     if (!authLoading && (!user || !isAdmin)) navigate("/feed");

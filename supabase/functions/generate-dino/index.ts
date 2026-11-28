@@ -1,7 +1,7 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { isAdminEmail } from '../_shared/admin.ts';
 
-const ADMIN_EMAIL = 'ambarutkarsh@gmail.com';
 const USER_LIMIT = 5;
 const GUEST_IP_DAILY_LIMIT = 2;
 
@@ -58,7 +58,7 @@ Deno.serve(async (req) => {
     }
 
     const admin = createClient(supaUrl, serviceKey);
-    const isAdmin = userEmail?.toLowerCase() === ADMIN_EMAIL;
+    const isAdmin = isAdminEmail(userEmail);
     const clientIp = extractClientIp(req);
     const ipHash = await hashIp(clientIp);
 

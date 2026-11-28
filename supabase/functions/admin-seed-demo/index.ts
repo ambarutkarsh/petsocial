@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { isAdminEmail } from "../_shared/admin.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -9,10 +10,6 @@ const corsHeaders = {
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
-const ADMIN_EMAILS = (Deno.env.get("ADMIN_EMAILS") ?? "petosauras@gmail.com")
-  .split(",")
-  .map((e) => e.trim().toLowerCase())
-  .filter(Boolean);
 
 const FALLBACK_IMAGES = [
   "https://images.unsplash.com/photo-1587300003388-59208cc962cb?w=600",
@@ -61,9 +58,8 @@ async function requireAdmin(req: Request) {
   if (!authHeader) return { error: json({ error: "Missing Authorization header" }, 401) };
   const userClient = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } });
   const { data, error } = await userClient.auth.getUser();
-  const email = data.user?.email?.toLowerCase() ?? "";
   if (error || !data.user) return { error: json({ error: "Invalid auth token" }, 401) };
-  if (!ADMIN_EMAILS.includes(email)) return { error: json({ error: "Forbidden: not an admin" }, 403) };
+  if (!isAdminEmail(data.user.email)) return { error: json({ error: "Forbidden: not an admin" }, 403) };
   return { user: data.user };
 }
 

@@ -3,6 +3,7 @@
 // AND attempts < max_attempts. Designed to be called by a cron job, an admin
 // "Retry now" button, or invoked with { id } / { booking_id } to target specific rows.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { isAdminEmail } from "../_shared/admin.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,10 +13,6 @@ const corsHeaders = {
 
 const BACKOFF = [60, 300, 900, 3600, 21600];
 const backoffSeconds = (a: number) => BACKOFF[Math.min(a, BACKOFF.length - 1)];
-const ADMIN_EMAILS = (Deno.env.get("ADMIN_EMAILS") ?? "petosauras@gmail.com")
-  .split(",")
-  .map((e) => e.trim().toLowerCase())
-  .filter(Boolean);
 
 async function sendWhatsapp(apiKey: string, toNumber: string, text: string) {
   const res = await fetch("https://api.interakt.ai/v1/public/message/", {
@@ -128,8 +125,7 @@ Deno.serve(async (req) => {
         { global: { headers: { Authorization: authHeader } } },
       );
       const { data: userData, error: userErr } = await userClient.auth.getUser();
-      const email = userData?.user?.email?.toLowerCase() ?? "";
-      if (userErr || !userData?.user || !ADMIN_EMAILS.includes(email)) {
+      if (userErr || !userData?.user || !isAdminEmail(userData.user.email)) {
         return new Response(JSON.stringify({ error: "Forbidden" }), {
           status: 403,
           headers: { ...corsHeaders, "Content-Type": "application/json" },

@@ -1,11 +1,10 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { isAdminEmail } from '../_shared/admin.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
-
-const ADMIN_EMAIL = 'petosauras@gmail.com';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -28,7 +27,7 @@ Deno.serve(async (req) => {
       { global: { headers: { Authorization: `Bearer ${token}` } } },
     );
     const { data: userData, error: userErr } = await userClient.auth.getUser();
-    if (userErr || !userData.user || userData.user.email?.toLowerCase() !== ADMIN_EMAIL) {
+    if (userErr || !userData.user || !isAdminEmail(userData.user.email)) {
       return new Response(JSON.stringify({ error: 'Forbidden' }), {
         status: 403,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },

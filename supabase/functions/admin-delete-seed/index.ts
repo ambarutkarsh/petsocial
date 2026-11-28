@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { isAdminEmail } from "../_shared/admin.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -10,11 +11,6 @@ const corsHeaders = {
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
-
-const ADMIN_EMAILS = (Deno.env.get("ADMIN_EMAILS") ?? "petosauras@gmail.com")
-  .split(",")
-  .map((e) => e.trim().toLowerCase())
-  .filter(Boolean);
 
 function json(body: unknown, status: number) {
   return new Response(JSON.stringify(body), {
@@ -35,8 +31,7 @@ Deno.serve(async (req: Request) => {
     });
     const { data: userData, error: userErr } = await userClient.auth.getUser();
     if (userErr || !userData?.user) return json({ error: "Invalid auth token" }, 401);
-    const email = (userData.user.email ?? "").toLowerCase();
-    if (!ADMIN_EMAILS.includes(email)) return json({ error: "Forbidden: not an admin" }, 403);
+    if (!isAdminEmail(userData.user.email)) return json({ error: "Forbidden: not an admin" }, 403);
 
     const admin = createClient(SUPABASE_URL, SERVICE_ROLE);
 
