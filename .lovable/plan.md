@@ -1,95 +1,67 @@
-## Goal
+# Fix the Instagram/Facebook signup leak, add try-before-signup, and clean up tracking
 
-Replace Interakt-based vet WhatsApp confirmation with a free MVP flow: email Confirm/Reject links (Resend), WhatsApp click-to-chat fallback, and Google Sheet clinic ledger sync. Keep all existing tables/functions, modify in place.
+Brand colours, the logo, the mobile-first layout and unrelated features stay as they are.
 
-## Database changes (one migration)
+## 1. In-app browser handling
+- New `src/lib/inAppBrowser.ts`: `detectInAppBrowser()` returns `instagram | facebook (FBAN/FBAV) | messenger | linkedin | tiktok | snapchat | twitter | android_webview ("; wv)") | null`, plus `isAndroid()` and `buildChromeIntentUrl(url)` (`intent://host/path#Intent;scheme=https;package=com.android.chrome;end`).
+- New `InAppBrowserBanner` component with the text "Google sign-in doesn't work inside {App}. Tap ⋮ → Open in browser, or use your email below", a **Copy link** button and, on Android only, an **Open in Chrome** button.
+- On `AuthScreen` and in `GuestPopup`: the Google button shows disabled with a "Not available in {App}" note, and the Email code tab opens by default.
+- Events: `in_app_browser_detected {app}`, fired once per session; `open_in_browser_click {app, action: copy|chrome_intent}`.
 
-Add to `vet_bookings`:
-- `action_token` text
-- `action_token_expires_at` timestamptz
-- `vet_action_at` timestamptz
-- `vet_action_source` text  (`email_link` | `dashboard`)
-- `google_sheet_synced` boolean default false
-- `cancelled_by` text
-- `cancellation_reason` text
-- `cancelled_at` timestamptz
-- `confirmed_at` timestamptz
+## 2. Email code sign-up
+- In `handleSendOtp`, set `shouldCreateUser: true`.
+- Rename the tab to "Email code (no password)".
+- After the code is verified, check the profile. If it is incomplete (no username/full_name), send the person to the existing `/complete-registration`, then to their return path.
 
-New table `vet_ledger_sync_logs`:
-- `booking_id`, `status` (success|error), `error`, `payload` jsonb, `created_at`
-- RLS: admin select; insert allowed via service role only.
+## 3. Return to where you were
+- New `src/lib/returnPath.ts`: `setReturnPath(path)` / `consumeReturnPath()` in sessionStorage, plus a localStorage fallback for the OAuth round-trip. Only same-origin relative paths are accepted, so it can't be used to redirect people to other sites.
+- Google `redirectTo` changes to `window.location.origin + "/auth/callback?next=" + path`. A small callback screen (or AuthContext) then sends the person to that path.
+- `ProtectedRoute`, `GuestPopup`, DinoFy, the comments gate and the BottomNav gate all save the current path before sending people to /auth.
 
-Index on `vet_bookings(action_token)` for fast lookup.
+## 4. Reliable sign-in events
+- In `AuthContext`, on `SIGNED_IN`: compare `user.created_at` with `last_sign_in_at` (new user = created within the last 2 minutes and no `signup_tracked` flag) and fire `sign_up {method, ...utm}` or `login {method}`.
+- Duplicates are blocked by a localStorage key `auth_evt_<user.id>_<last_sign_in_at>`, so refreshes and token refreshes don't fire again.
+- The method comes from `app_metadata.provider` (google/email). OTP and password are told apart by a `pending_auth_method` flag set just before the call.
+- The duplicate `signup_completed` call in CompleteRegistration becomes a non-standard event, or is removed.
 
-## Secrets
+## 5. Try before signup
+- **DinoFy**:
+  - Guests can upload a photo and generate one result, shown with the existing petosauras.com branding on the image.
+  - For guests, Share on Instagram/WhatsApp and Save to Gallery open the sign-up popup with feature `dinofy_save` ("Save your pet's Dino and create their profile").
+  - After sign-up, the person comes back to /dinofy. The last result is kept in sessionStorage so it's still there.
+- **Server guest limit** (`generate-dino` edge function): guests are limited to 2 generations per IP per day, using a hashed IP taken from `x-forwarded-for`. Every attempt is logged in `dinofy_usage` (with user_id or ip_hash, plus success/fail). Signed-in limits and the admin whitelist stay as they are.
+- Events: `dinofy_upload`, `dinofy_generated {guest}`, `dinofy_share_click {channel}`, `dinofy_download_click`, `signup_gate_shown {feature}`.
+- `GuestPopupContext.triggerGuestPopup(feature?)` gets a copy map (dinofy_save, comment, like, post, microchip, book_vet, digilocker, default). Existing calls without a feature keep the current generic copy.
+- **Guest audit (to check during build, results reported back)**: budget calculator (`/pet-budget-calculator` renders the SEO page; does the calculator work without an account?), `/nearby` and `/nearby/:category`, and the knowledge base list and article pages. Anything that needs an account gets a guest-friendly version or is listed for you.
 
-Already present: `RESEND_API_KEY`, `INTERAKT_API_KEY` (will be ignored).
-Need to add: `GOOGLE_SHEET_LEDGER_WEBHOOK_URL` (Apps Script Web App URL — user provides).
+## 6. Campaign landing pages
+- `/` for logged-out visitors shows the improved `HomeLanding`, with a primary CTA "DinoFy your pet free" (to /dinofy) and a secondary CTA "Find pet-friendly places near you" (to /nearby). Logged-in visitors still get HomeScreen. `/welcome` keeps working.
+- Add `SEO` (title, description, og:image, canonical) to `/dinofy`, `/nearby/:category` and knowledge-base `/:slug`, and check `/pet-budget-calculator`.
+  - Limitation: Instagram and WhatsApp link previews read the raw HTML and don't run the app's code. Per-page previews would need pre-rendering, which is not in scope. Pages set their own tags for Google, and `index.html` keeps a strong default preview.
+- New `src/lib/attribution.ts`: on first landing, save `utm_source/medium/campaign/content`, the referrer, the landing path and a timestamp in localStorage (first touch only). These are attached to `sign_up` and written to `profiles.signup_source` once, after sign-up.
 
-## Edge functions
+## 7. Analytics hygiene
+- `trackEvent` skips sending when the current user is the admin. On admin sign-in, call `gtag('set', {traffic_type: 'internal'})`. An analytics module flag is set from AuthContext.
+- Add `pet_created` (AddPetSheet / registration), `post_created` (PostUploadModal, on success), and `reminder_set` (health reminders / DigiLocker reminders, where a save happens).
+- Feed pills: only `feed_pill_changed` exists in code (PlayScreen). Keep that name. If `feed_pills_changed` shows up in GA, it comes from an older deploy; this will be noted.
 
-**`create-vet-booking`** (modify)
-- Generate `action_token` (crypto.randomUUID + random) and `action_token_expires_at = now() + 7d`.
-- Insert into `vet_bookings` with token fields.
-- Build `whatsapp_link` from vet phone/whatsapp_number with prefilled booking message.
-- Return `{ ok, booking_id, booking_reference, whatsapp_link }`.
-- Remove any Interakt invocation. Still calls `notify-vet-booking`.
+## 8. Security check (to do in build)
+- **Client gap, confirmed**: every `/admin/*` route uses only `ProtectedRoute`, which checks that someone is logged in, not that they're the admin. Some screens check `isAdminEmail` inside; others (dashboard, seed, bulk-upload, competitions, home-carousel, vet-notifications) need checking.
+  - Fix: add an `AdminRoute` that requires the admin and redirects others, and use it on all `/admin/*` routes.
+- **Server**: read the body of `is_admin()`, the policies on posts, profiles, notifications, competitions, home_carousel_config and vet_notifications, and the edge functions used by seed, bulk upload and notifications. Confirm admin writes are checked on the server. Report any table where a normal user could do admin writes, and fix them with a migration.
+- **Admin identity mismatch**: the app uses `petosauras@gmail.com` as admin, but the DinoFy whitelist uses `ambarutkarsh@gmail.com`. This will be listed for you to decide.
 
-**`notify-vet-booking`** (rewrite)
-- Drop Interakt branch entirely.
-- Send email via Resend with branded HTML: Confirm / Reject buttons, Reschedule link, WhatsApp link, booking details, emergency badge.
-- Insert `vet_notifications` row (channel=`email`, status, payload, provider_response, attempts=1, delivered_at).
-- Insert user `notifications` row ("Booking request sent to vet").
-- POST to `GOOGLE_SHEET_LEDGER_WEBHOOK_URL`; on success set `vet_bookings.google_sheet_synced=true` and log success in `vet_ledger_sync_logs`; on failure log error and continue.
+## Files to touch
+New: `src/lib/inAppBrowser.ts`, `src/lib/returnPath.ts`, `src/lib/attribution.ts`, `src/components/InAppBrowserBanner.tsx`, `src/components/AdminRoute.tsx`, plus small tests for detection and return-path safety.
+Edited: `AuthScreen.tsx`, `AuthContext.tsx`, `GuestPopupContext.tsx`, `ProtectedRoute.tsx`, `CompleteRegistrationScreen.tsx`, `App.tsx`, `HomeLanding`, `DinofyScreen.tsx`, `supabase/functions/generate-dino/index.ts`, `analytics.ts`, `main.tsx` (save attribution), `NearbyScreen`, `KnowledgeBlogScreen`, `AddPetSheet`, `PostUploadModal`, the reminder save screen, the comment gate (FeedScreen/CommentSheet), and `BottomNav`.
 
-**`handle-vet-booking-action`** (new, public, verify_jwt=false)
-- Input: `{ booking_id, token, action }`.
-- Validate token + expiry + status=`pending_vet_confirmation`.
-- Confirm → booking confirmed, slot booked, user notified.
-- Reject → booking rejected, slot released, user notified.
-- POST status update to Google Sheet webhook (best-effort).
-- Returns `{ ok, action, booking_reference }`.
+## Database change
+- `profiles.signup_source jsonb` (nullable). The owner can set it once, through the existing profile update policy.
+- `dinofy_usage_log` (id, user_id null, ip_hash null, success bool, created_at, with an index on (ip_hash, created_at)). Only the edge function can write to it; nobody can read it from the app. This keeps the existing per-user counter table as it is.
+- RLS fixes from step 8, if any are found.
 
-**`vet-whatsapp-webhook`** — leave file but mark deprecated in header; remove from `config.toml` deployment list if present (keep file to avoid breaking existing deploy; just no longer relied on).
-
-## Frontend
-
-**`/vet-booking-action`** (new public page `src/pages/VetBookingActionScreen.tsx`)
-- Reads `booking_id`, `token`, `action` from query.
-- Calls `handle-vet-booking-action` via supabase.functions.invoke.
-- Loading / success(confirm) / success(reject) / invalid states with the copy specified.
-- "Open Petosauras" button → `/`.
-- Registered in `src/App.tsx` (no auth wrapper).
-
-**`BookingSuccessScreen`** (modify)
-- Use `whatsapp_link` from `create-vet-booking` response (passed via location state).
-- Copy: "Booking request sent" / "The vet has been notified by email…" / Primary "Back to Health" / Secondary "Message Vet on WhatsApp".
-- Helper line: "Manual WhatsApp message only. Confirmation happens through email or vet dashboard."
-
-**`ConfirmBookingScreen`** (modify)
-- Update copy ("Vet will confirm by email or dashboard").
-- Pass `whatsapp_link` forward to success screen.
-
-**`BookAVetScreen`** (already filters bookable vets)
-- Add empty-state messages per spec when no bookable vets.
-
-**`VetProfileScreen`** — only show Book Now if active+onboarded+has slots; otherwise show "No slots available for this vet right now."
-
-**Vet dashboard**
-- `VetRequestsScreen` (existing) → tabs Today / Upcoming / Pending / Confirmed / Rejected / Completed; per-row Confirm / Reject / WhatsApp; "Exported to Sheet: Yes/No" badge.
-- Confirm/Reject actions invoke `handle-vet-booking-action` (we'll allow vet's own user via secondary ownership check inside the function: when no token provided AND the caller's auth uid owns the vet, also allow). Simpler: keep dashboard updates direct via supabase client (RLS already permits the vet) and skip the function for dashboard path; track `vet_action_source='dashboard'`.
-
-## Analytics
-
-Add events to `src/lib/analytics.ts` `BookVetEvent` union and fire from the relevant screens/components:
-`vet_email_notification_sent/failed`, `vet_confirmed_from_email/dashboard`, `vet_rejected_from_email/dashboard`, `vet_whatsapp_click_to_chat_clicked`, `google_sheet_ledger_sync_success/failed`.
-
-## Out of scope / no changes
-
-- No removal of `vet-whatsapp-webhook` file or `INTERAKT_API_KEY` secret (just stop calling it).
-- No new auth, no schema changes to `vets`, `vet_slots`, `vet_availability`.
-
-## Post-implementation actions for user
-
-1. Add `GOOGLE_SHEET_LEDGER_WEBHOOK_URL` secret (Apps Script Web App URL accepting POST JSON).
-2. Verify Resend domain.
+## What you need to set up
+- **Email template**: in Lovable Cloud's auth email settings, the Magic Link / OTP template must include `{{ .Token }}` so people get a 6-digit code instead of only a link. I can set up branded auth email templates if you want.
+- **Google OAuth redirect URLs**: allow `https://petosauras.com/**` and `https://www.petosauras.com/**` (and the lovable.app URL) so `/auth/callback?next=` is accepted.
+- **GA4**: add a data filter for `traffic_type = internal` and set it to Active. Also mark `sign_up` as a key event.
+- Confirm which email is the real admin (see step 8).
