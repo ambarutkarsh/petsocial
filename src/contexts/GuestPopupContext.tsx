@@ -72,7 +72,7 @@ const FEATURE_COPY: Record<GuestPopupFeature, { title: string; body: string; cta
 };
 
 interface GuestPopupContextType {
-  triggerGuestPopup: (feature?: GuestPopupFeature) => void;
+  triggerGuestPopup: (feature?: GuestPopupFeature, customBody?: string) => void;
 }
 
 const GuestPopupContext = createContext<GuestPopupContextType>({
@@ -84,12 +84,14 @@ export const useGuestPopup = () => useContext(GuestPopupContext);
 export const GuestPopupProvider = ({ children }: { children: ReactNode }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [feature, setFeature] = useState<GuestPopupFeature>("default");
+  const [customBody, setCustomBody] = useState<string | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
   const inAppBrowser = detectInAppBrowser();
 
-  const triggerGuestPopup = useCallback((nextFeature: GuestPopupFeature = "default") => {
+  const triggerGuestPopup = useCallback((nextFeature: GuestPopupFeature = "default", bodyOverride?: string) => {
     setFeature(nextFeature);
+    setCustomBody(bodyOverride ?? null);
     setIsOpen(true);
     trackEvent("signup_gate_shown", { feature: nextFeature });
   }, []);
@@ -112,7 +114,7 @@ export const GuestPopupProvider = ({ children }: { children: ReactNode }) => {
             <img src={logo} alt="Petosauras" className="h-12 w-auto mx-auto mb-3" />
             <h2 className="font-heading font-bold text-xl mb-2">{copy.title}</h2>
             <p className="text-sm text-muted-foreground font-body mb-4">
-              {copy.body}
+              {customBody ?? copy.body}
             </p>
             {inAppBrowser && <InAppBrowserBanner app={inAppBrowser} compact />}
             <button

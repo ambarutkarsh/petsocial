@@ -264,7 +264,7 @@ const DinofyScreen = () => {
 
     // Pre-check: guest limit
     if (!user && getGuestCount() >= GUEST_LIMIT) {
-      triggerGuestPopup("dinofy_limit");
+      triggerGuestPopup("dinofy_save", "You've used today's free DinoFys. Sign up free to make up to 5 more.");
       return;
     }
 
@@ -290,19 +290,25 @@ const DinofyScreen = () => {
 
       if (fnErr) {
         // Inspect error for limit / auth signals
-        const msg = (fnErr as any)?.context?.body || (fnErr as any)?.message || "";
-        const text = typeof msg === "string" ? msg : JSON.stringify(msg);
+        let text = (fnErr as any)?.message || "";
+        const ctx = (fnErr as any)?.context;
+        if (ctx && typeof ctx.clone === "function") {
+          try { text += " " + (await ctx.clone().text()); } catch {}
+        } else if (ctx?.body) {
+          text += " " + (typeof ctx.body === "string" ? ctx.body : JSON.stringify(ctx.body));
+        }
+        if (text.includes("guest_limit_reached") || (!user && text.includes("limit_reached"))) {
+          triggerGuestPopup("dinofy_save", "You've used today's free DinoFys. Sign up free to make up to 5 more.");
+          setStep(3);
+          return;
+        }
         if (text.includes("limit_reached")) {
-          if (text.includes("guest_limit_reached") || !user) {
-            triggerGuestPopup("dinofy_limit");
-          } else {
-            setShowUserLimit(true);
-          }
+          setShowUserLimit(true);
           setStep(3);
           return;
         }
         if (text.includes("auth_required")) {
-          triggerGuestPopup("dinofy_limit");
+          triggerGuestPopup("dinofy_save", "You've used today's free DinoFys. Sign up free to make up to 5 more.");
           setStep(3);
           return;
         }

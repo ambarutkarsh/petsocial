@@ -456,6 +456,7 @@ export type Database = {
           created_at: string
           id: string
           ip_hash: string | null
+          status: string | null
           success: boolean
           user_id: string | null
         }
@@ -463,6 +464,7 @@ export type Database = {
           created_at?: string
           id?: string
           ip_hash?: string | null
+          status?: string | null
           success?: boolean
           user_id?: string | null
         }
@@ -470,6 +472,7 @@ export type Database = {
           created_at?: string
           id?: string
           ip_hash?: string | null
+          status?: string | null
           success?: boolean
           user_id?: string | null
         }

@@ -1,23 +1,12 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { isAdminEmail } from '../_shared/admin.ts';
+import { extractClientIp, hashClientIp } from './ip.ts';
 
 const USER_LIMIT = 5;
 const GUEST_IP_DAILY_LIMIT = 2;
-
-async function hashIp(ip: string): Promise<string> {
-  const data = new TextEncoder().encode(ip.trim());
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
-
-function extractClientIp(req: Request): string {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0].trim();
-  return req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || 'unknown';
-}
+const GLOBAL_GUEST_DAILY_LIMIT = 150;
+const GUEST_LIMIT_MESSAGE = "You've used today's free DinoFys. Sign up free to make up to 5 more.";
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -59,31 +48,103 @@ Deno.serve(async (req) => {
 
     const admin = createClient(supaUrl, serviceKey);
     const isAdmin = isAdminEmail(userEmail);
-    const clientIp = extractClientIp(req);
-    const ipHash = await hashIp(clientIp);
+    const clientIp = extractClientIp(req.headers);
+    const ipSalt = Deno.env.get('DINOFY_IP_SALT') || serviceKey;
+    const ipHash = await hashClientIp(clientIp, ipSalt);
 
-    const logAttempt = async (success: boolean) => {
-      await admin.from('dinofy_usage_log').insert({
-        user_id: userId,
-        ip_hash: ipHash,
-        success,
-      });
+    let reservedLogId: string | null = null;
+
+    const finalizeAttempt = async (success: boolean) => {
+      const status = success ? 'succeeded' : 'failed';
+      if (reservedLogId) {
+        await admin
+          .from('dinofy_usage_log')
+          .update({ success, status })
+          .eq('id', reservedLogId);
+      } else {
+        await admin.from('dinofy_usage_log').insert({
+          user_id: userId,
+          ip_hash: ipHash,
+          success,
+          status,
+        });
+      }
     };
 
     // Server-side rate limit:
-    // - Guests: max 2 successful generations per IP per 24h
+    // - Guests: global 24h circuit breaker (150) + max 2 attempts per IP per 24h (reserved before calling Replicate)
     // - Signed-in non-admin users: max 5 total generations
     if (!userId) {
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-      const { count: guestCount } = await admin
+
+      // 1. Global circuit breaker across all guests
+      const { count: globalGuestCount } = await admin
+        .from('dinofy_usage_log')
+        .select('id', { count: 'exact', head: true })
+        .is('user_id', null)
+        .gte('created_at', since);
+      if ((globalGuestCount ?? 0) >= GLOBAL_GUEST_DAILY_LIMIT) {
+        return new Response(
+          JSON.stringify({
+            error: 'guest_limit_reached',
+            reason: 'global_cap',
+            message: GUEST_LIMIT_MESSAGE,
+          }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+        );
+      }
+
+      // 2. Pre-check per-IP attempts (all rows: pending, succeeded, failed)
+      const { count: existingIpAttempts } = await admin
         .from('dinofy_usage_log')
         .select('id', { count: 'exact', head: true })
         .eq('ip_hash', ipHash)
-        .eq('success', true)
+        .is('user_id', null)
         .gte('created_at', since);
-      if ((guestCount ?? 0) >= GUEST_IP_DAILY_LIMIT) {
+      if ((existingIpAttempts ?? 0) >= GUEST_IP_DAILY_LIMIT) {
         return new Response(
-          JSON.stringify({ error: 'guest_limit_reached', count: guestCount ?? GUEST_IP_DAILY_LIMIT, limit: GUEST_IP_DAILY_LIMIT }),
+          JSON.stringify({
+            error: 'guest_limit_reached',
+            count: existingIpAttempts ?? GUEST_IP_DAILY_LIMIT,
+            limit: GUEST_IP_DAILY_LIMIT,
+            message: GUEST_LIMIT_MESSAGE,
+          }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+        );
+      }
+
+      // 3. Reserve slot before calling Replicate to close concurrent-request races
+      const { data: reserved } = await admin
+        .from('dinofy_usage_log')
+        .insert({
+          user_id: null,
+          ip_hash: ipHash,
+          success: false,
+          status: 'pending',
+        })
+        .select('id')
+        .single();
+      reservedLogId = reserved?.id ?? null;
+
+      // 4. Re-verify count including our reserved row
+      const { count: postReserveCount } = await admin
+        .from('dinofy_usage_log')
+        .select('id', { count: 'exact', head: true })
+        .eq('ip_hash', ipHash)
+        .is('user_id', null)
+        .gte('created_at', since);
+      if ((postReserveCount ?? 0) > GUEST_IP_DAILY_LIMIT) {
+        if (reservedLogId) {
+          await admin.from('dinofy_usage_log').delete().eq('id', reservedLogId);
+          reservedLogId = null;
+        }
+        return new Response(
+          JSON.stringify({
+            error: 'guest_limit_reached',
+            count: postReserveCount ?? GUEST_IP_DAILY_LIMIT,
+            limit: GUEST_IP_DAILY_LIMIT,
+            message: GUEST_LIMIT_MESSAGE,
+          }),
           { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
         );
       }
@@ -120,7 +181,7 @@ Deno.serve(async (req) => {
 
     if (!createRes.ok) {
       const txt = await createRes.text();
-      await logAttempt(false);
+      await finalizeAttempt(false);
       return new Response(JSON.stringify({ error: 'replicate create failed', detail: txt }), {
         status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
@@ -139,14 +200,14 @@ Deno.serve(async (req) => {
     }
 
     if (pred.status !== 'succeeded') {
-      await logAttempt(false);
+      await finalizeAttempt(false);
       return new Response(JSON.stringify({ error: 'generation failed', status: pred.status, detail: pred.error }), {
         status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
     const out = Array.isArray(pred.output) ? pred.output[0] : pred.output;
-    await logAttempt(true);
+    await finalizeAttempt(true);
 
     // ---- Increment usage on success ----
     let newCount = 0;
