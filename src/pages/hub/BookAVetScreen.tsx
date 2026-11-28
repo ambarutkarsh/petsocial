@@ -35,7 +35,7 @@ const BookAVetScreen = () => {
 
   useEffect(() => {
     trackBookVet("book_vet_opened");
-    if (!user) triggerGuestPopup();
+    if (!user) triggerGuestPopup("book_vet");
   }, [user, triggerGuestPopup]);
 
   const today = new Date().toISOString().slice(0, 10);

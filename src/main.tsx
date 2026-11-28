@@ -1,6 +1,10 @@
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
+import { captureAttribution } from "@/lib/attribution";
+
+// Capture first-touch UTM params and referrer before any route changes
+captureAttribution();
 
 // Mark native (Capacitor) app so CSS can hide PWA-only UI
 const w = window as any;

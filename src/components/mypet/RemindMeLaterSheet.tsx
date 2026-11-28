@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { trackEvent } from "@/lib/analytics";
 
 interface Props {
   open: boolean;
@@ -47,6 +48,7 @@ const RemindMeLaterSheet = ({ open, onClose, pet }: Props) => {
     });
     setSaving(false);
     if (error) return toast.error(error.message);
+    trackEvent("reminder_set", { reminder_type: "health_snapshot" });
     toast.success(`Reminder set for ${when.toLocaleString()}`);
     onClose();
   };

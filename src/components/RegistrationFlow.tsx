@@ -9,6 +9,7 @@ import { breedsByType, getPasswordStrength, indianStates, petTypeEmoji, petTypes
 
 import MobileLayout from "./MobileLayout";
 import { sendWelcomeEmail } from "@/lib/welcomeEmail";
+import { trackEvent } from "@/lib/analytics";
 
 
 interface Props {
@@ -256,6 +257,7 @@ const RegistrationFlow = ({ onComplete, onBackToLogin, initialStep = 0 }: Props)
           is_primary: true,
           avatar_url: petAvatarUrl,
         } as any);
+        trackEvent("pet_created", { pet_type: selectedPetType, source: "registration" });
       }
 
       // Upload records

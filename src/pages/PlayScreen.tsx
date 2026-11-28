@@ -606,7 +606,7 @@ const FeedScreen = () => {
   };
 
   const requireAuth = (fn: () => void) => {
-    if (isGuest) { triggerGuestPopup(); return; }
+    if (isGuest) { triggerGuestPopup("post"); return; }
     fn();
   };
 
@@ -634,7 +634,7 @@ const FeedScreen = () => {
       navigate(`/profile/${post.user_id}`);
     };
     const guardedAction = (fn: () => void) => () => {
-      if (isGuest) { triggerGuestPopup(); return; }
+      if (isGuest) { triggerGuestPopup("like"); return; }
       fn();
     };
     return (

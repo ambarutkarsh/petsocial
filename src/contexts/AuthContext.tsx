@@ -2,6 +2,19 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, Re
 import { Session, User } from "@supabase/supabase-js";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { isAdminEmail } from "@/lib/admin";
+import {
+  setAnalyticsInternal,
+  trackEvent,
+  consumePendingAuthMethod,
+  type AuthMethod,
+} from "@/lib/analytics";
+import {
+  getStoredAttribution,
+  getAttributionEventParams,
+  hasSavedAttribution,
+  markAttributionSaved,
+} from "@/lib/attribution";
 
 interface AuthContextType {
   session: Session | null;
@@ -60,6 +73,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [isNewGoogleUser, setIsNewGoogleUser] = useState(false);
   const previousUserIdRef = useRef<string | null | undefined>(undefined);
   const authSideEffectUserRef = useRef<string | null>(null);
+  const signedInEventRef = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -75,6 +89,55 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         console.info("[Auth] state", event, newSession?.user?.id ?? null);
         setSession(newSession);
         setIsNewGoogleUser((prev) => (newSession?.user ? prev : false));
+
+        if (event === "SIGNED_IN" && newSession?.user) {
+          const u = newSession.user;
+          const admin = isAdminEmail(u.email);
+          setAnalyticsInternal(admin);
+
+          const signInStamp = u.last_sign_in_at || u.created_at || "session";
+          const dedupeKey = `auth_evt_${u.id}_${signInStamp}`;
+          let alreadyTracked = signedInEventRef.current === dedupeKey;
+          if (!alreadyTracked) {
+            try {
+              alreadyTracked = localStorage.getItem(dedupeKey) === "1";
+            } catch {
+              // ignore
+            }
+          }
+
+          if (!alreadyTracked) {
+            signedInEventRef.current = dedupeKey;
+            try { localStorage.setItem(dedupeKey, "1"); } catch {}
+
+            const pending = consumePendingAuthMethod();
+            const provider = u.app_metadata?.provider;
+            const method: AuthMethod =
+              provider === "google" ? "google" : pending ?? "password";
+
+            const createdMs = u.created_at ? new Date(u.created_at).getTime() : 0;
+            const lastSignInMs = u.last_sign_in_at ? new Date(u.last_sign_in_at).getTime() : Date.now();
+            const signupFlagKey = `petosauras_signup_tracked_${u.id}`;
+            let signupAlreadyTracked = false;
+            try { signupAlreadyTracked = localStorage.getItem(signupFlagKey) === "1"; } catch {}
+
+            const isNewUser =
+              !signupAlreadyTracked &&
+              createdMs > 0 &&
+              Math.abs(lastSignInMs - createdMs) <= 2 * 60 * 1000 &&
+              Date.now() - createdMs <= 5 * 60 * 1000;
+
+            if (isNewUser) {
+              try { localStorage.setItem(signupFlagKey, "1"); } catch {}
+              trackEvent("sign_up", { method, ...getAttributionEventParams() });
+            } else {
+              trackEvent("login", { method });
+            }
+          }
+        } else if (event === "SIGNED_OUT") {
+          setAnalyticsInternal(false);
+        }
+
         if (event === "INITIAL_SESSION" || event === "SIGNED_IN" || event === "SIGNED_OUT") markReady();
       }
     );
@@ -129,6 +192,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => {
     const user = session?.user;
+    setAnalyticsInternal(isAdminEmail(user?.email));
     if (!user || authSideEffectUserRef.current === user.id) return;
     authSideEffectUserRef.current = user.id;
 
@@ -136,6 +200,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     supabase.functions.invoke("link-vet-by-email").catch((error) => {
       console.warn("[Auth] link-vet-by-email failed", error);
     });
+
+    // Persist first-touch UTM / referrer attribution to profiles.signup_source once
+    const attr = getStoredAttribution();
+    if (attr && !hasSavedAttribution(user.id)) {
+      supabase
+        .from("profiles")
+        .update({ signup_source: attr } as any)
+        .eq("id", user.id)
+        .is("signup_source" as any, null)
+        .then(({ error }) => {
+          if (!error) markAttributionSaved(user.id);
+        });
+    }
 
     if (user.app_metadata?.provider !== "google") {
       setIsNewGoogleUser(false);

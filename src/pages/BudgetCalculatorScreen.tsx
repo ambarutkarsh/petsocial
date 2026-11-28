@@ -14,6 +14,7 @@ import { petTypes, breedsByType, indianStates } from "@/lib/registrationData";
 import { citiesByState } from "@/lib/indianCities";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { trackEvent } from "@/lib/analytics";
+import { useGuestPopup } from "@/contexts/GuestPopupContext";
 
 interface BudgetResult {
   food: { monthly_cost: number; details: string; frequency: string };
@@ -32,6 +33,7 @@ interface BudgetCalculatorScreenProps {
 const BudgetCalculatorScreen = ({ embedded = false }: BudgetCalculatorScreenProps = {}) => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { triggerGuestPopup } = useGuestPopup();
 
   const { data: profile } = useQuery({
     queryKey: ["profile", user?.id], enabled: !!user,
@@ -107,9 +109,13 @@ const BudgetCalculatorScreen = ({ embedded = false }: BudgetCalculatorScreenProp
 
   const saveEstimate = async () => {
     if (!result) return;
+    if (!user) {
+      triggerGuestPopup("budget_save");
+      return;
+    }
     setSaving(true);
     const { error } = await supabase.from("budget_estimates").insert({
-      user_id: user!.id, pet_id: selectedPetId, pet_type: petType, breed,
+      user_id: user.id, pet_id: selectedPetId, pet_type: petType, breed,
       city: effectiveCity, budget_tier: budgetTier,
       food_monthly: result.food.monthly_cost, health_monthly: result.health.monthly_cost,
       ownership_monthly: result.ownership.monthly_cost, grooming_monthly: result.grooming.monthly_cost,

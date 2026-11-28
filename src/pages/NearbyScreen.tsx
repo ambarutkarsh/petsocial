@@ -8,6 +8,7 @@ import BottomNav from "@/components/BottomNav";
 import PostUploadModal from "@/components/PostUploadModal";
 import NearbyListings from "@/components/nearby/NearbyListings";
 import NearbyEmptyView from "@/components/nearby/NearbyEmptyView";
+import SEO from "@/components/SEO";
 
 type TopTab = "services" | "places";
 
@@ -98,6 +99,15 @@ const NearbyScreen = () => {
 
   return (
     <MobileLayout>
+      <SEO
+        title={
+          category
+            ? `${[...SERVICES_CATEGORIES, ...PLACES_CATEGORIES].find((c) => c.key === category)?.label || "Pet Places"} Near You | Petosauras`
+            : "Pet-Friendly Places & Services Near You | Petosauras"
+        }
+        description="Discover trusted vets, pet-friendly cafés, parks, boarding, and grooming services near you in India on Petosauras."
+        canonical={category ? `/nearby/${category}` : "/nearby"}
+      />
       <div className="pb-32">
         <div className="px-5 pt-4 pb-2">
           <h1 className="font-heading font-bold text-xl">NearBy</h1>

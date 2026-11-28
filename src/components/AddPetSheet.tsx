@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { trackEvent } from "@/lib/analytics";
 import { petTypes, breedsByType, petTypeEmoji } from "@/lib/registrationData";
 
 interface Props {
@@ -44,6 +45,7 @@ const AddPetSheet = ({ open, onClose }: Props) => {
     });
     setSaving(false);
     if (error) { toast.error(error.message); return; }
+    trackEvent("pet_created", { pet_type: selectedType, source: "add_pet_sheet" });
     toast.success("Pet added! 🐾");
     queryClient.invalidateQueries({ queryKey: ["primary-pet"] });
     queryClient.invalidateQueries({ queryKey: ["all-pets"] });

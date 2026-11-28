@@ -3,6 +3,21 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const ADMIN_EMAIL = 'ambarutkarsh@gmail.com';
 const USER_LIMIT = 5;
+const GUEST_IP_DAILY_LIMIT = 2;
+
+async function hashIp(ip: string): Promise<string> {
+  const data = new TextEncoder().encode(ip.trim());
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function extractClientIp(req: Request): string {
+  const forwarded = req.headers.get('x-forwarded-for');
+  if (forwarded) return forwarded.split(',')[0].trim();
+  return req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || 'unknown';
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -44,10 +59,35 @@ Deno.serve(async (req) => {
 
     const admin = createClient(supaUrl, serviceKey);
     const isAdmin = userEmail?.toLowerCase() === ADMIN_EMAIL;
+    const clientIp = extractClientIp(req);
+    const ipHash = await hashIp(clientIp);
 
-    // Server-side limit applies only to authenticated non-admin users.
-    // Guests are limited client-side via localStorage (MVP per spec).
-    if (userId && !isAdmin) {
+    const logAttempt = async (success: boolean) => {
+      await admin.from('dinofy_usage_log').insert({
+        user_id: userId,
+        ip_hash: ipHash,
+        success,
+      });
+    };
+
+    // Server-side rate limit:
+    // - Guests: max 2 successful generations per IP per 24h
+    // - Signed-in non-admin users: max 5 total generations
+    if (!userId) {
+      const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const { count: guestCount } = await admin
+        .from('dinofy_usage_log')
+        .select('id', { count: 'exact', head: true })
+        .eq('ip_hash', ipHash)
+        .eq('success', true)
+        .gte('created_at', since);
+      if ((guestCount ?? 0) >= GUEST_IP_DAILY_LIMIT) {
+        return new Response(
+          JSON.stringify({ error: 'guest_limit_reached', count: guestCount ?? GUEST_IP_DAILY_LIMIT, limit: GUEST_IP_DAILY_LIMIT }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+        );
+      }
+    } else if (!isAdmin) {
       const { data: usage } = await admin
         .from('dinofy_usage')
         .select('generation_count')
@@ -80,6 +120,7 @@ Deno.serve(async (req) => {
 
     if (!createRes.ok) {
       const txt = await createRes.text();
+      await logAttempt(false);
       return new Response(JSON.stringify({ error: 'replicate create failed', detail: txt }), {
         status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
@@ -98,12 +139,14 @@ Deno.serve(async (req) => {
     }
 
     if (pred.status !== 'succeeded') {
+      await logAttempt(false);
       return new Response(JSON.stringify({ error: 'generation failed', status: pred.status, detail: pred.error }), {
         status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
     const out = Array.isArray(pred.output) ? pred.output[0] : pred.output;
+    await logAttempt(true);
 
     // ---- Increment usage on success ----
     let newCount = 0;

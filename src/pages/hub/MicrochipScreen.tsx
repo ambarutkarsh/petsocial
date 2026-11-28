@@ -89,7 +89,7 @@ const MicrochipScreen = () => {
 
           {!user && (
             <button
-              onClick={triggerGuestPopup}
+              onClick={() => triggerGuestPopup("microchip")}
               className="w-full rounded-[16px] border border-dashed border-border bg-surface-alt p-5 text-left"
             >
               <p className="font-body text-sm font-semibold">🔒 Login required</p>
@@ -221,7 +221,7 @@ const MicrochipScreen = () => {
           <Button
             className="w-full rounded-full h-12"
             onClick={() => {
-              if (!user) { triggerGuestPopup(); return; }
+              if (!user) { triggerGuestPopup("microchip"); return; }
               navigate("/hub/microchip/register");
             }}
           >

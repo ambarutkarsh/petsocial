@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes, Navigate, useLocation } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { AuthProvider } from "@/contexts/AuthContext";
+import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { UserProfileProvider } from "@/contexts/UserProfileContext";
 import { GuestPopupProvider } from "@/contexts/GuestPopupContext";
 import { ChatbotProvider } from "@/contexts/ChatbotContext";
@@ -10,6 +10,7 @@ import Chatbot from "@/components/Chatbot";
 import ChatbotLauncher from "@/components/ChatbotLauncher";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import RegularUserRoute from "@/components/RegularUserRoute";
+import AdminRoute from "@/components/AdminRoute";
 import { supabase } from "@/integrations/supabase/client";
 
 // Eager — landing/auth screens that must render instantly on session restore.
@@ -61,6 +62,7 @@ const OrderNowScreen = lazy(() => import("./pages/OrderNowScreen"));
 const CompleteRegistrationScreen = lazy(() => import("./pages/CompleteRegistrationScreen"));
 const AdminSeedScreen = lazy(() => import("./pages/AdminSeedScreen"));
 const OnboardingScreen = lazy(() => import("./pages/OnboardingScreen"));
+const AuthCallbackScreen = lazy(() => import("./pages/AuthCallbackScreen"));
 const InsuranceScreen = lazy(() => import("./pages/hub/InsuranceScreen"));
 const NgoScreen = lazy(() => import("./pages/hub/NgoScreen"));
 const NearbyScreen = lazy(() => import("./pages/NearbyScreen"));
@@ -129,6 +131,16 @@ const PageTracker = () => {
   return null;
 };
 
+const RootRoute = () => {
+  const { user, loading } = useAuth();
+  if (!loading && !user) return <HomeLanding />;
+  return (
+    <RegularUserRoute>
+      <HomeScreen />
+    </RegularUserRoute>
+  );
+};
+
 // Public marketing landing at "/"; the app itself lives at /feeds.
 const App = () => (
   <ErrorBoundary>
@@ -145,7 +157,7 @@ const App = () => (
           <ChatbotLauncher />
           <Suspense fallback={<div className="min-h-screen bg-background" />}>
           <Routes>
-            <Route path="/" element={<RegularUserRoute><HomeScreen /></RegularUserRoute>} />
+            <Route path="/" element={<RootRoute />} />
             <Route path="/welcome" element={<HomeLanding />} />
             <Route path="/dog-care" element={<CarePage slug="dog-care" />} />
             <Route path="/cat-care" element={<CarePage slug="cat-care" />} />
@@ -166,6 +178,7 @@ const App = () => (
             <Route path="/settings" element={<SettingsScreen />} />
 
             <Route path="/auth" element={<AuthScreen />} />
+            <Route path="/auth/callback" element={<AuthCallbackScreen />} />
             <Route path="/onboarding" element={<RegularUserRoute><OnboardingScreen /></RegularUserRoute>} />
             <Route path="/reset-password" element={<ResetPasswordScreen />} />
             <Route path="/complete-registration" element={<RegularUserRoute><CompleteRegistrationScreen /></RegularUserRoute>} />
@@ -223,15 +236,15 @@ const App = () => (
             <Route path="/notifications" element={<ProtectedRoute><NotificationsScreen /></ProtectedRoute>} />
             <Route path="/forum" element={<ProtectedRoute><ForumScreen /></ProtectedRoute>} />
             <Route path="/learn" element={<ProtectedRoute><LearnScreen /></ProtectedRoute>} />
-            <Route path="/admin" element={<ProtectedRoute><AdminDashboardScreen /></ProtectedRoute>} />
-            <Route path="/admin/seed" element={<ProtectedRoute><AdminSeedScreen /></ProtectedRoute>} />
-            <Route path="/admin/bulk-upload" element={<ProtectedRoute><BulkUpload /></ProtectedRoute>} />
-            <Route path="/admin/notifications" element={<ProtectedRoute><AdminNotificationsScreen /></ProtectedRoute>} />
-            <Route path="/admin/competitions" element={<ProtectedRoute><AdminCompetitionsScreen /></ProtectedRoute>} />
-            <Route path="/admin/vets" element={<ProtectedRoute><AdminVetsScreen /></ProtectedRoute>} />
-            <Route path="/admin/welcome-email" element={<ProtectedRoute><AdminWelcomeEmailScreen /></ProtectedRoute>} />
-            <Route path="/admin/home-carousel" element={<ProtectedRoute><AdminHomeCarouselScreen /></ProtectedRoute>} />
-            <Route path="/admin/vet-notifications" element={<ProtectedRoute><AdminVetNotificationsScreen /></ProtectedRoute>} />
+            <Route path="/admin" element={<AdminRoute><AdminDashboardScreen /></AdminRoute>} />
+            <Route path="/admin/seed" element={<AdminRoute><AdminSeedScreen /></AdminRoute>} />
+            <Route path="/admin/bulk-upload" element={<AdminRoute><BulkUpload /></AdminRoute>} />
+            <Route path="/admin/notifications" element={<AdminRoute><AdminNotificationsScreen /></AdminRoute>} />
+            <Route path="/admin/competitions" element={<AdminRoute><AdminCompetitionsScreen /></AdminRoute>} />
+            <Route path="/admin/vets" element={<AdminRoute><AdminVetsScreen /></AdminRoute>} />
+            <Route path="/admin/welcome-email" element={<AdminRoute><AdminWelcomeEmailScreen /></AdminRoute>} />
+            <Route path="/admin/home-carousel" element={<AdminRoute><AdminHomeCarouselScreen /></AdminRoute>} />
+            <Route path="/admin/vet-notifications" element={<AdminRoute><AdminVetNotificationsScreen /></AdminRoute>} />
 
             {/* Legacy Book a Vet → MyPet redirects */}
             <Route path="/hub/book-a-vet" element={<Navigate to="/mypet/book-a-vet" replace />} />

@@ -4,7 +4,8 @@ import { useAuth } from "@/contexts/AuthContext";
 import { formatDistanceToNow } from "date-fns";
 import { maskName } from "@/lib/maskName";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { setReturnPath } from "@/lib/returnPath";
 import { Loader2 } from "lucide-react";
 import { CloseIcon, ShareIcon } from "@/components/icons/PetosauraIcons";
 
@@ -17,6 +18,7 @@ interface Props {
 const CommentSheet = ({ postId, open, onClose }: Props) => {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const [content, setContent] = useState("");
   const [sending, setSending] = useState(false);
@@ -108,7 +110,7 @@ const CommentSheet = ({ postId, open, onClose }: Props) => {
           <div className="px-4 py-3 border-t border-border bg-card" style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
             {isGuest ? (
               <button
-                onClick={() => { onClose(); navigate("/auth"); }}
+                onClick={() => { setReturnPath(location.pathname + location.search); onClose(); navigate("/auth"); }}
                 className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-full bg-primary-light text-primary"
               >
                 <span className="text-sm font-body font-semibold">Login to join the conversation</span>

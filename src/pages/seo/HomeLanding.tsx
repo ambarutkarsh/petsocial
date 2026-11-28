@@ -22,14 +22,6 @@ const HomeLanding = () => {
     },
   ];
 
-  const ctas: { to: string; label: string; cta: any }[] = [
-    { to: "/feeds", label: "Join Petosauras", cta: "join_petosauras" },
-    { to: "/vet-near-me", label: "Find Vet Near Me", cta: "find_vet_near_me" },
-    { to: "/pet-digilocker", label: "Open Pet DigiLocker", cta: "open_digilocker" },
-    { to: "/pet-budget-calculator", label: "Calculate Pet Budget", cta: "calculate_budget" },
-    { to: "/community", label: "Join Community", cta: "join_community" },
-  ];
-
   const guides = [
     { to: "/dog-care", label: "Dog Care" },
     { to: "/cat-care", label: "Cat Care" },
@@ -49,39 +41,62 @@ const HomeLanding = () => {
       <main className="min-h-screen bg-background text-foreground">
         <header className="border-b border-border">
           <div className="max-w-4xl mx-auto px-5 py-4 flex items-center justify-between">
-            <Link to="/" className="font-heading font-bold text-primary text-lg">
-              Petosauras
+            <Link to="/" className="flex items-center gap-2">
+              {/* LOGO LOCKED — Do not change without explicit user instruction */}
+              <img src="/petosauras-logo.png" alt="Petosauras" style={{ height: 34, objectFit: "contain" }} />
             </Link>
-            <Link
-              to="/feeds"
-              onClick={() => trackCta("join_petosauras", { from: "home" })}
-              className="px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-semibold"
-            >
-              Open App
-            </Link>
+            <div className="flex items-center gap-2">
+              <Link
+                to="/feeds"
+                onClick={() => trackCta("join_petosauras", { from: "home_nav" })}
+                className="px-3.5 py-2 rounded-full border border-border text-sm font-semibold text-foreground hover:bg-muted"
+              >
+                Explore
+              </Link>
+              <Link
+                to="/auth"
+                onClick={() => trackCta("join_petosauras", { from: "home_signin" })}
+                className="px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-semibold"
+              >
+                Sign In
+              </Link>
+            </div>
           </div>
         </header>
 
-        <section className="max-w-4xl mx-auto px-5 py-10 text-center">
+        <section className="max-w-3xl mx-auto px-5 py-12 text-center">
           <h1 className="text-3xl md:text-5xl font-heading font-bold text-primary mb-4">
             For Every Pet. For Every Moment.
           </h1>
-          <p className="text-base md:text-lg text-foreground/80 max-w-2xl mx-auto mb-8">
-            India's all-in-one app for pet parents — share moments, track health,
-            find vets, store vaccination cards, and join a thriving community of
-            dog, cat, fish, bird and reptile lovers.
+          <p className="text-base md:text-lg text-foreground/80 max-w-xl mx-auto mb-8">
+            Turn your pet into an adorable Pixar-style dinosaur twin, discover pet-friendly places nearby, and keep every health record in one place.
           </p>
-          <div className="flex flex-wrap justify-center gap-3">
-            {ctas.map((c) => (
-              <Link
-                key={c.to}
-                to={c.to}
-                onClick={() => trackCta(c.cta, { from: "home_hero" })}
-                className="px-5 py-3 rounded-full bg-primary text-primary-foreground font-semibold"
-              >
-                {c.label}
-              </Link>
-            ))}
+          <div className="flex flex-col sm:flex-row justify-center gap-3 max-w-md sm:max-w-none mx-auto">
+            <Link
+              to="/dinofy"
+              onClick={() => trackCta("dinofy_free", { from: "home_hero" })}
+              className="px-7 py-3.5 rounded-full bg-primary text-primary-foreground font-bold shadow-paw text-base"
+            >
+              🦖 DinoFy your pet free
+            </Link>
+            <Link
+              to="/nearby"
+              onClick={() => trackCta("find_nearby_places", { from: "home_hero" })}
+              className="px-7 py-3.5 rounded-full bg-card border border-border-strong text-foreground font-semibold text-base hover:bg-muted"
+            >
+              Find pet-friendly places near you
+            </Link>
+          </div>
+          <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 mt-6 text-sm text-muted-foreground">
+            <Link to="/hub/budget" onClick={() => trackCta("calculate_budget", { from: "home_links" })} className="hover:text-primary font-medium">
+              Pet Budget Calculator
+            </Link>
+            <Link to="/hub/learn/knowledge-base" className="hover:text-primary font-medium">
+              Pet Care Articles
+            </Link>
+            <Link to="/feeds" onClick={() => trackCta("join_community", { from: "home_links" })} className="hover:text-primary font-medium">
+              Pet Community
+            </Link>
           </div>
         </section>
 

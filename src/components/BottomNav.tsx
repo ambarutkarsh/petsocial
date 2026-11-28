@@ -77,7 +77,7 @@ const BottomNav = (_props: BottomNavProps) => {
                 onClick={() => {
                   trackEvent(item.event);
                   if (item.requiresAuth && !user) {
-                    triggerGuestPopup();
+                    triggerGuestPopup(item.path === "/mypet" ? "digilocker" : "default");
                     return;
                   }
                   navigate(item.path);

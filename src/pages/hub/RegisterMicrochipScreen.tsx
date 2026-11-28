@@ -41,7 +41,7 @@ const RegisterMicrochipScreen = () => {
 
   // Guest gate
   useEffect(() => {
-    if (!user) triggerGuestPopup();
+    if (!user) triggerGuestPopup("microchip");
   }, [user, triggerGuestPopup]);
 
   const [step, setStep] = useState(1);

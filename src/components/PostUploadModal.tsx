@@ -5,6 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { awardCoins } from "@/lib/coins";
+import { trackEvent } from "@/lib/analytics";
 import { useState } from "react";
 import { Loader2, X, Upload, CheckCircle2, MapPin } from "lucide-react";
 
@@ -204,6 +205,10 @@ const PostUploadModal = ({ open, onClose, defaultCategory = "reel", acceptVideo 
     }
 
     toast.success("Posted to Petosauras! 🦕");
+    trackEvent("post_created", {
+      media_type: selectedFile.type.startsWith("video") ? "video" : "image",
+      post_category: category || "reel",
+    });
     awardCoins("post_created");
     queryClient.invalidateQueries({ queryKey: ["feed-posts"] });
     setCaption("");

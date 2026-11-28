@@ -4,10 +4,15 @@ import { ArrowLeft, Upload, Download, RotateCcw, Camera, Sparkles, Instagram, Me
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useGuestPopup } from "@/contexts/GuestPopupContext";
 import { lookupDinoByDetection, type Dino, type Species } from "@/lib/dinofyData";
+import { trackEvent } from "@/lib/analytics";
+import { setReturnPath } from "@/lib/returnPath";
+import SEO from "@/components/SEO";
 
 const ADMIN_EMAIL = "ambarutkarsh@gmail.com";
 const GUEST_KEY = "dinofy_guest_generation_count";
+const LAST_RESULT_KEY = "petosauras_dinofy_last_result";
 const GUEST_LIMIT = 1;
 const USER_LIMIT = 5;
 const getGuestCount = () => {
@@ -173,6 +178,7 @@ function buildPromptDynamic(dino: Dino, breedName: string): string {
 const DinofyScreen = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { triggerGuestPopup } = useGuestPopup();
   const [step, setStep] = useState<Step>(1);
   const [petPhoto, setPetPhoto] = useState<string | null>(null);
   const [detection, setDetection] = useState<Detection | null>(null);
@@ -183,6 +189,23 @@ const DinofyScreen = () => {
   const [dragOver, setDragOver] = useState(false);
   const [showGuestLimit, setShowGuestLimit] = useState(false);
   const [showUserLimit, setShowUserLimit] = useState(false);
+
+  // Restore last generated Dino portrait (e.g. when returning after signup)
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(LAST_RESULT_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (saved?.petPhoto && saved?.detection && saved?.dinoUrl) {
+        setPetPhoto(saved.petPhoto);
+        setDetection(saved.detection);
+        setDinoUrl(saved.dinoUrl);
+        setStep(5);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   useEffect(() => {
     const link = document.createElement("link");
@@ -228,6 +251,7 @@ const DinofyScreen = () => {
       return;
     }
     setError(null);
+    trackEvent("dinofy_upload", { guest: !user });
     const compressed = await compressImage(file, 1024);
     setPetPhoto(compressed);
     runDetection(compressed);
@@ -240,7 +264,7 @@ const DinofyScreen = () => {
 
     // Pre-check: guest limit
     if (!user && getGuestCount() >= GUEST_LIMIT) {
-      setShowGuestLimit(true);
+      triggerGuestPopup("dinofy_limit");
       return;
     }
 
@@ -269,12 +293,16 @@ const DinofyScreen = () => {
         const msg = (fnErr as any)?.context?.body || (fnErr as any)?.message || "";
         const text = typeof msg === "string" ? msg : JSON.stringify(msg);
         if (text.includes("limit_reached")) {
-          setShowUserLimit(true);
+          if (text.includes("guest_limit_reached") || !user) {
+            triggerGuestPopup("dinofy_limit");
+          } else {
+            setShowUserLimit(true);
+          }
           setStep(3);
           return;
         }
         if (text.includes("auth_required")) {
-          setShowGuestLimit(true);
+          triggerGuestPopup("dinofy_limit");
           setStep(3);
           return;
         }
@@ -284,10 +312,19 @@ const DinofyScreen = () => {
 
       // Increment guest count locally on success
       if (!user) incGuestCount();
+      trackEvent("dinofy_generated", { guest: !user, species: detection.matchedSpecies });
 
       const branded = await brandDinoImage(data.imageUrl);
       setDinoUrl(branded);
       setStep(5);
+      try {
+        sessionStorage.setItem(
+          LAST_RESULT_KEY,
+          JSON.stringify({ petPhoto, detection, dinoUrl: branded }),
+        );
+      } catch {
+        // ignore quota errors
+      }
     } catch (e: any) {
       setError(e?.message || "Failed to generate. Please try again.");
       setStep(3);
@@ -296,6 +333,11 @@ const DinofyScreen = () => {
 
   const downloadDino = async () => {
     if (!dinoUrl) return;
+    trackEvent("dinofy_download_click", { guest: !user });
+    if (!user) {
+      triggerGuestPopup("dinofy_save");
+      return;
+    }
     try {
       const r = await fetch(dinoUrl);
       const blob = await r.blob();
@@ -339,6 +381,11 @@ const DinofyScreen = () => {
   const isIOS = () => /iPhone|iPad|iPod/i.test(navigator.userAgent);
 
   const shareInstagram = async () => {
+    trackEvent("dinofy_share_click", { channel: "instagram", guest: !user });
+    if (!user) {
+      triggerGuestPopup("dinofy_save");
+      return;
+    }
     const file = await fetchDinoFile();
     const copied = await copyToClipboard(IG_CAPTION);
 
@@ -379,6 +426,11 @@ const DinofyScreen = () => {
   };
 
   const shareWhatsApp = async () => {
+    trackEvent("dinofy_share_click", { channel: "whatsapp", guest: !user });
+    if (!user) {
+      triggerGuestPopup("dinofy_save");
+      return;
+    }
     const file = await fetchDinoFile();
     const shareData: any = { title: "My Petosauras Dino Twin", text: WA_MESSAGE, url: "https://petosauras.com/dinofy" };
     if (file && (navigator as any).canShare?.({ files: [file] })) shareData.files = [file];
@@ -390,6 +442,7 @@ const DinofyScreen = () => {
   };
 
   const reset = () => {
+    try { sessionStorage.removeItem(LAST_RESULT_KEY); } catch {}
     setError(null); setDinoUrl(null); setDetection(null); setPetPhoto(null); setStep(1);
   };
 
@@ -397,6 +450,11 @@ const DinofyScreen = () => {
 
   return (
     <div style={{ background: C.bg, minHeight: "100vh", fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif", color: C.textDark }}>
+      <SEO
+        title="DinoFy Your Pet Free | Petosauras"
+        description="Turn your pet's photo into an adorable Pixar-style dinosaur twin in seconds with AI. Free to try on Petosauras."
+        canonical="/dinofy"
+      />
       <style>{`
         @keyframes dfFadeUp { from { opacity:0; transform:translateY(16px);} to { opacity:1; transform:translateY(0);} }
         @keyframes dfBounce { 0%,100% { transform: translateY(0);} 50% { transform: translateY(-8px);} }
@@ -672,7 +730,7 @@ const DinofyScreen = () => {
             <p style={{ fontSize: 14, color: C.textMid, marginTop: 8, lineHeight: 1.5 }}>
               You've used your free DinoFy generation. Login to generate up to 5 Dino portraits.
             </p>
-            <button onClick={() => navigate("/auth")}
+            <button onClick={() => { setReturnPath("/dinofy"); navigate("/auth"); }}
               style={{ width: "100%", background: C.primary, color: "#fff", fontWeight: 800, padding: 13, borderRadius: 999, marginTop: 18, fontSize: 15, boxShadow: "0 6px 18px rgba(123,85,200,0.35)" }}>
               Login / Sign up
             </button>
