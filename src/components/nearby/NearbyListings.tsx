@@ -1,185 +1,74 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { toast } from "sonner";
-import { Loader2, MapPin, Phone, MessageCircle, Globe, ExternalLink, Star, Plus, ShieldCheck } from "lucide-react";
-import { buildDirectionsUrl, NearbyCategory, NormalizedListing, seedListingId, trackNearby } from "@/lib/nearbyHelpers";
-import seedSpa from "@/data/spaGroomingSeed.json";
-import seedParksBoarding from "@/data/petParksBoardingSeed.json";
-import seedVets from "@/data/vetsSeed.json";
-import seedPetRestaurants from "@/data/petRestaurantsSeed.json";
+import { Clock, Globe, Map as MapIcon, MapPin, MessageCircle, Phone, Plus, ShieldCheck, Star } from "lucide-react";
+import { buildDirectionsUrl, NearbyCategory, NormalizedListing, trackNearby } from "@/lib/nearbyHelpers";
+import {
+  detectCurrentGeoLocation,
+  directionsUrl,
+  formatDistance,
+  geocodeSearch,
+  GeoLocation,
+  getSavedGeoLocation,
+  haversineKm,
+  saveGeoLocation,
+  telUrl,
+} from "@/lib/geo";
 import NearbyCommentsSheet from "./NearbyCommentsSheet";
 import NearbyRatingSheet from "./NearbyRatingSheet";
 import AddNearbyListingSheet from "./AddNearbyListingSheet";
+import CityPicker from "./CityPicker";
+import OsmAttribution from "./OsmAttribution";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUserProfile } from "@/contexts/UserProfileContext";
-import {
-  NEARBY_CITY_OPTIONS,
-  detectCityViaGeolocation,
-  getStoredCity,
-  isLocationDenied,
-  persistCityToProfile,
-  resolveInitialCity,
-  setStoredCity,
-} from "@/lib/nearbyCity";
-import { Locate } from "lucide-react";
+import { persistCityToProfile } from "@/lib/nearbyCity";
+
+const NearbyMap = lazy(() => import("./NearbyMap"));
 
 interface Props {
   category: Exclude<NearbyCategory, "pet_restaurant">;
 }
 
-const TITLES: Record<Props["category"], { title: string; subtitle: string; emoji: string }> = {
-  spa_grooming: { title: "Spa & Grooming", subtitle: "Find pet spas, salons and groomers near you", emoji: "💆" },
-  pet_park: { title: "Pet Parks", subtitle: "Discover parks where pets can play", emoji: "🌳" },
-  pet_show: { title: "Pet Shows", subtitle: "Upcoming pet events and shows", emoji: "🎪" },
-  boarding: { title: "Boarding", subtitle: "Trusted boarding for your pet", emoji: "🏠" },
-  help_stray: { title: "Help Stray", subtitle: "Help requests for stray animals", emoji: "🐾" },
-  lost_found: { title: "Lost & Found", subtitle: "Help reunite lost pets with families", emoji: "🚨" },
-  vets: { title: "Vets", subtitle: "Find veterinarians near you", emoji: "🩺" },
-  pet_restaurants: { title: "Pet Restaurants", subtitle: "Discover pet-friendly restaurants near you", emoji: "🍽️" },
+const TITLES: Record<Props["category"], { title: string; singular: string; subtitle: string; emoji: string; osmCategory?: string; radius?: number }> = {
+  vets: { title: "Vets", singular: "vet", subtitle: "Find veterinarians near you", emoji: "🩺", osmCategory: "vets", radius: 5000 },
+  pet_store: { title: "Pet Shops", singular: "pet shop", subtitle: "Pet food, toys and supplies near you", emoji: "🛍️", osmCategory: "pet_store", radius: 5000 },
+  spa_grooming: { title: "Spa & Grooming", singular: "groomer", subtitle: "Find pet spas, salons and groomers near you", emoji: "💆", osmCategory: "grooming", radius: 10000 },
+  pet_park: { title: "Pet Parks", singular: "pet park", subtitle: "Discover parks where pets can play", emoji: "🌳", osmCategory: "parks", radius: 3000 },
+  pet_show: { title: "Pet Shows", singular: "pet show", subtitle: "Upcoming pet events and shows", emoji: "🎪" },
+  boarding: { title: "Boarding", singular: "boarding place", subtitle: "Trusted boarding for your pet", emoji: "🏠", osmCategory: "boarding", radius: 10000 },
+  help_stray: { title: "Shelters & Rescue", singular: "shelter", subtitle: "Animal shelters and rescue centres", emoji: "🐾", osmCategory: "shelters", radius: 10000 },
+  lost_found: { title: "Lost & Found", singular: "lost & found notice", subtitle: "Help reunite lost pets with families", emoji: "🚨" },
+  pet_restaurants: { title: "Pet-Friendly Cafés", singular: "pet-friendly café", subtitle: "Discover pet-friendly cafés & restaurants near you", emoji: "🍽️", osmCategory: "cafes", radius: 5000 },
 };
 
-function normalizeSpaSeed(records: any[]): NormalizedListing[] {
-  return records.map((r) => ({
-    id: seedListingId([r.source?.source_name, r.name, r.city, r.locality]),
-    isDb: false,
-    category: "spa_grooming",
-    title: r.name,
-    description: r.pet_acceptance?.notes || null,
-    city: r.city,
-    state: r.state,
-    locality: r.locality,
-    address: r.address,
-    latitude: null,
-    longitude: null,
-    imageUrl: r.image?.image_url || null,
-    rating: r.rating ?? null,
-    ratingCount: r.review_count ?? null,
-    petAcceptance: r.pet_acceptance?.accepted_pet_types || [],
-    isVerified: !!r.is_verified,
-    source: r.source?.source_name || null,
-    sourceUrl: r.source?.source_url || null,
-    metadata: { data_confidence: r.data_confidence, sub_category: r.category },
-  } as NormalizedListing));
+interface DisplayPlace extends NormalizedListing {
+  distanceKm?: number | null;
+  openingHours?: string | null;
+  isPetosaurasPick?: boolean;
+  isOsm?: boolean;
 }
 
-function petAcceptanceList(pa: any): string[] {
-  if (!pa) return [];
-  if (Array.isArray(pa)) return pa;
-  const out: string[] = [];
-  if (pa.dogs) out.push("Dogs");
-  if (pa.cats) out.push("Cats");
-  if (pa.birds) out.push("Birds");
-  if (pa.small_pets) out.push("Small Pets");
-  if (pa.reptiles) out.push("Reptiles");
-  return out;
-}
-
-function normalizeParksBoardingSeed(records: any[], cat: "pet_park" | "boarding"): NormalizedListing[] {
-  return records.filter((r) => r.category === cat && r.is_active !== false).map((r) => ({
-    id: seedListingId([r.source_name, r.name, r.city, r.locality]),
-    isDb: false,
-    category: cat,
-    title: r.name,
-    description: r.notes || r.pet_acceptance?.acceptance_notes || null,
-    city: r.city,
-    state: r.state,
-    locality: r.locality,
-    address: r.address || r.location_for_direction,
-    latitude: r.latitude,
-    longitude: r.longitude,
-    imageUrl: r.image_url || null,
-    rating: r.rating ?? null,
-    ratingCount: r.review_count ?? null,
-    petAcceptance: petAcceptanceList(r.pet_acceptance),
-    isVerified: !!r.is_verified,
-    source: r.source_name || null,
-    sourceUrl: r.source_url || r.image_source_url || null,
-    metadata: { data_confidence: r.data_confidence, location_for_direction: r.location_for_direction },
-  } as NormalizedListing));
-}
-
-function normalizeVetsSeed(records: any[]): NormalizedListing[] {
-  return records.map((r) => ({
-    id: seedListingId(["vets", r.id || r.name, r.city, r.location]),
-    isDb: false,
-    category: "vets",
-    title: r.name,
-    description: r.description || null,
-    city: r.city,
-    state: r.state,
-    locality: r.location,
-    address: r.address,
-    latitude: r.lat ?? null,
-    longitude: r.lng ?? null,
-    phone: r.phone || null,
-    website: r.website || null,
-    imageUrl: r.image_url || null,
-    rating: r.rating ?? null,
-    ratingCount: r.review_count ?? null,
-    petAcceptance: r.pet_types_supported || [],
-    isVerified: r.verification_status === "verified",
-    source: r.source || "seed_json",
-    sourceUrl: r.google_maps_url || null,
-    metadata: {
-      services: r.services,
-      emergency_available: r.emergency_available,
-      home_visit: r.home_visit,
-      online_consultation: r.online_consultation,
-    },
-  } as NormalizedListing));
-}
-
-function normalizePetRestaurantsSeed(records: any[]): NormalizedListing[] {
-  return records.map((r) => ({
-    id: seedListingId(["pet_restaurants", r.id || r.name, r.city, r.location]),
-    isDb: false,
-    category: "pet_restaurants",
-    title: r.name,
-    description: r.description || null,
-    city: r.city,
-    state: r.state,
-    locality: r.location,
-    address: r.address,
-    latitude: r.lat ?? null,
-    longitude: r.lng ?? null,
-    phone: r.phone || null,
-    website: r.website || null,
-    imageUrl: r.image_url || null,
-    rating: r.rating ?? null,
-    ratingCount: r.review_count ?? null,
-    petAcceptance: r.best_for || [],
-    isVerified: r.verification_status === "verified",
-    source: r.source || "seed_json",
-    sourceUrl: r.google_maps_url || null,
-    metadata: {
-      pet_menu: r.pet_menu,
-      play_area: r.play_area,
-      off_leash: r.off_leash,
-      outdoor_seating: r.outdoor_seating,
-      water_bowl_available: r.water_bowl_available,
-      pet_comfort_index: r.pet_comfort_index,
-    },
-  } as NormalizedListing));
-}
-
-function normalizeDbRow(row: any): NormalizedListing {
+function normalizeDbRow(row: any, origin: GeoLocation | null): DisplayPlace {
+  const dist =
+    origin && row.latitude != null && row.longitude != null
+      ? haversineKm(origin.lat, origin.lng, Number(row.latitude), Number(row.longitude))
+      : null;
   return {
     id: row.id,
     isDb: true,
     category: row.category,
     title: row.title,
     description: row.description,
-    city: row.city,
+    city: row.city || "",
     state: row.state,
     locality: row.locality,
     address: row.address,
-    latitude: row.latitude,
-    longitude: row.longitude,
+    latitude: row.latitude != null ? Number(row.latitude) : null,
+    longitude: row.longitude != null ? Number(row.longitude) : null,
     phone: row.phone,
     whatsapp: row.whatsapp,
     website: row.website,
     imageUrl: row.image_url,
-    rating: row.rating,
+    rating: row.rating != null && Number(row.rating) > 0 ? Number(row.rating) : null,
     ratingCount: row.rating_count,
     commentCount: row.comment_count,
     source: row.source,
@@ -188,243 +77,393 @@ function normalizeDbRow(row: any): NormalizedListing {
     petAcceptance: row.metadata?.pet_acceptance || null,
     metadata: row.metadata || {},
     createdAt: row.created_at,
+    distanceKm: dist,
   };
 }
-
-const CITY_OPTIONS = ["All", ...NEARBY_CITY_OPTIONS];
 
 const NearbyListings = ({ category }: Props) => {
   const meta = TITLES[category];
   const { user } = useAuth();
   const { profile } = useUserProfile();
-  const [city, setCity] = useState<string>(() => resolveInitialCity(profile?.city));
+  const [geo, setGeo] = useState<GeoLocation | null>(() => getSavedGeoLocation());
+  const [detecting, setDetecting] = useState(false);
+  const [osmPlaces, setOsmPlaces] = useState<DisplayPlace[]>([]);
+  const [curatedPicks, setCuratedPicks] = useState<DisplayPlace[]>([]);
   const [dbRows, setDbRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [usingFallback, setUsingFallback] = useState(false);
+  const [showMap, setShowMap] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [commentFor, setCommentFor] = useState<NormalizedListing | null>(null);
   const [rateFor, setRateFor] = useState<NormalizedListing | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
-  // Auto-detect city once on mount if no profile city and no stored city
+  // Auto-detect location on mount if no saved GeoLocation
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      if (profile?.city) return;
-      if (getStoredCity()) return;
-      if (isLocationDenied()) return;
-      const detected = await detectCityViaGeolocation();
-      if (cancelled || !detected) return;
-      setCity(detected);
-      setStoredCity(detected);
-      trackNearby("nearby_city_autodetected", { city: detected, category });
-      if (user?.id) persistCityToProfile(user.id, detected);
+      if (geo) return;
+      setDetecting(true);
+      const detected = await detectCurrentGeoLocation();
+      if (cancelled) return;
+      if (detected) {
+        setGeo(detected);
+        if (user?.id && detected.city) persistCityToProfile(user.id, detected.city, detected.state);
+      } else if (profile?.city) {
+        const results = await geocodeSearch(profile.city);
+        if (!cancelled && results[0]) {
+          saveGeoLocation(results[0]);
+          setGeo(results[0]);
+        }
+      }
+      if (!cancelled) setDetecting(false);
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleCityChange = (next: string) => {
-    setCity(next);
-    if (next !== "All") setStoredCity(next);
-    trackNearby("nearby_city_changed", { city: next, category });
+  const handleGeoChange = (next: GeoLocation) => {
+    setGeo(next);
+    saveGeoLocation(next);
+    if (user?.id && next.city) persistCityToProfile(user.id, next.city, next.state);
   };
 
-  const retryLocation = async () => {
-    try { localStorage.removeItem("petosauras_location_denied"); } catch {}
-    const detected = await detectCityViaGeolocation();
-    if (detected) {
-      setCity(detected);
-      setStoredCity(detected);
-      if (user?.id) persistCityToProfile(user.id, detected);
-    }
-  };
-
+  // Fetch OSM places, curated pet_friendly_places (for cafés), and user-submitted nearby_listings
   useEffect(() => {
     let active = true;
     (async () => {
       setLoading(true);
+      const radiusMeters = meta.radius || 5000;
+      const radiusKm = radiusMeters / 1000;
       try {
-        const { data, error } = await supabase
+        const dbPromise = supabase
           .from("nearby_listings")
           .select("*")
           .eq("category", category)
           .eq("status", "active")
-          .order("rating", { ascending: false })
-          .order("created_at", { ascending: false });
+          .order("created_at", { ascending: false })
+          .limit(40);
+
+        const osmPromise =
+          meta.osmCategory && geo
+            ? supabase.functions.invoke("fetch-nearby-places", {
+                body: {
+                  lat: geo.lat,
+                  lng: geo.lng,
+                  category: meta.osmCategory,
+                  radius: radiusMeters,
+                },
+              })
+            : Promise.resolve({ data: null, error: null });
+
+        const curatedPromise =
+          category === "pet_restaurants" && geo
+            ? supabase.from("pet_friendly_places").select("*").eq("is_active", true).limit(100)
+            : Promise.resolve({ data: null, error: null });
+
+        const [dbRes, osmRes, curatedRes] = await Promise.all([dbPromise, osmPromise, curatedPromise]);
         if (!active) return;
-        if (error) throw error;
-        setDbRows(data || []);
-        setUsingFallback(false);
-      } catch {
-        setDbRows([]);
-        setUsingFallback(true);
+
+        setDbRows(dbRes.data || []);
+
+        if (osmRes.data?.places) {
+          trackNearby("nearby_search", {
+            category: meta.osmCategory,
+            country: geo?.country_code || "unknown",
+            provider: osmRes.data.provider || "osm",
+            cache_hit: Boolean(osmRes.data.cache_hit),
+          });
+          const mapped: DisplayPlace[] = (osmRes.data.places as any[]).map((p) => ({
+            id: p.place_id,
+            isDb: false,
+            category,
+            title: p.name,
+            description: null,
+            city: geo?.city || geo?.name || "",
+            state: geo?.state || null,
+            locality: null,
+            address: p.address || null,
+            latitude: p.lat,
+            longitude: p.lng,
+            phone: p.phone || null,
+            website: p.website || null,
+            rating: p.rating ?? null,
+            ratingCount: p.user_ratings_total ?? null,
+            source: p.source || "osm",
+            distanceKm: p.distance_km ?? null,
+            openingHours: p.opening_hours || null,
+            isOsm: true,
+          }));
+          setOsmPlaces(mapped);
+        } else {
+          setOsmPlaces([]);
+        }
+
+        if (curatedRes.data && geo) {
+          const picks: DisplayPlace[] = (curatedRes.data as any[])
+            .filter((r) => r.lat != null && r.lng != null)
+            .map((r) => {
+              const dist = haversineKm(geo.lat, geo.lng, Number(r.lat), Number(r.lng));
+              return {
+                id: `pick:${r.id}`,
+                isDb: false,
+                category: "pet_restaurants" as const,
+                title: r.name,
+                description: r.description || null,
+                city: r.city || "",
+                locality: r.location || null,
+                address: r.location || r.city || null,
+                latitude: Number(r.lat),
+                longitude: Number(r.lng),
+                imageUrl: r.image_url || null,
+                rating: r.rating != null && Number(r.rating) > 0 ? Number(r.rating) : null,
+                source: "petosauras_pick",
+                distanceKm: dist,
+                isPetosaurasPick: true,
+              };
+            })
+            .filter((p) => p.distanceKm != null && p.distanceKm <= radiusKm);
+          setCuratedPicks(picks);
+        } else {
+          setCuratedPicks([]);
+        }
       } finally {
         if (active) setLoading(false);
       }
     })();
     return () => { active = false; };
-  }, [category, refreshKey]);
+  }, [category, geo?.lat, geo?.lng, refreshKey, meta.osmCategory, meta.radius]);
 
-  useEffect(() => {
-    trackNearby("nearby_category_clicked", { category });
-    if (category === "spa_grooming") trackNearby("nearby_spa_grooming_opened");
-    if (category === "pet_park") trackNearby("nearby_pet_parks_opened");
-    if (category === "boarding") trackNearby("nearby_boarding_opened");
-  }, [category]);
+  const merged = useMemo<DisplayPlace[]>(() => {
+    const radiusKm = (meta.radius || 5000) / 1000;
+    const cityLower = (geo?.city || geo?.name || "").toLowerCase();
+    const dbItems = dbRows
+      .map((r) => normalizeDbRow(r, geo))
+      .filter((item) => {
+        if (!geo) return true;
+        if (item.distanceKm != null) return item.distanceKm <= radiusKm * 2;
+        if (cityLower && item.city) return item.city.toLowerCase().includes(cityLower);
+        return false;
+      });
 
-  const merged = useMemo<NormalizedListing[]>(() => {
-    const dbItems = dbRows.map(normalizeDbRow);
-    let seedItems: NormalizedListing[] = [];
-    if (category === "spa_grooming") {
-      seedItems = normalizeSpaSeed((seedSpa as any).records || []);
-    } else if (category === "pet_park" || category === "boarding") {
-      seedItems = normalizeParksBoardingSeed((seedParksBoarding as any).records || [], category);
-    } else if (category === "vets") {
-      seedItems = normalizeVetsSeed((seedVets as any).places || []);
-    } else if (category === "pet_restaurants") {
-      seedItems = normalizePetRestaurantsSeed((seedPetRestaurants as any).places || []);
+    const all: DisplayPlace[] = [...curatedPicks, ...dbItems];
+    for (const p of osmPlaces) {
+      const dup = all.some(
+        (existing) =>
+          existing.title.toLowerCase() === p.title.toLowerCase() ||
+          (existing.latitude != null &&
+            existing.longitude != null &&
+            p.latitude != null &&
+            p.longitude != null &&
+            haversineKm(existing.latitude, existing.longitude, p.latitude, p.longitude) < 0.15 &&
+            existing.title.toLowerCase().slice(0, 8) === p.title.toLowerCase().slice(0, 8)),
+      );
+      if (!dup) all.push(p);
     }
-    const dbKey = new Set(dbItems.map((x) => `${x.title.toLowerCase()}|${x.city.toLowerCase()}`));
-    const filteredSeeds = seedItems.filter((s) => !dbKey.has(`${s.title.toLowerCase()}|${s.city.toLowerCase()}`));
-    let all = [...dbItems, ...filteredSeeds];
-    if (city !== "All") all = all.filter((x) => x.city.toLowerCase().includes(city.toLowerCase()) || (city === "Delhi NCR" && /delhi|gurgaon|noida|gurugram/i.test(x.city)) || (city === "Bengaluru" && /bangalore/i.test(x.city)));
-    all.sort((a, b) => Number(!!b.isVerified) - Number(!!a.isVerified) || (Number(b.rating || 0) - Number(a.rating || 0)));
-    return all;
-  }, [dbRows, category, city]);
 
-  const onDirections = (l: NormalizedListing) => {
-    trackNearby("nearby_direction_clicked", { category });
-    if (category === "pet_park") trackNearby("nearby_pet_park_direction_clicked");
-    if (category === "boarding") trackNearby("nearby_boarding_direction_clicked");
-    window.open(buildDirectionsUrl(l), "_blank", "noopener");
+    all.sort((a, b) => {
+      if (a.distanceKm != null && b.distanceKm != null) return a.distanceKm - b.distanceKm;
+      if (a.distanceKm != null) return -1;
+      if (b.distanceKm != null) return 1;
+      return 0;
+    });
+    return all;
+  }, [curatedPicks, dbRows, osmPlaces, geo, meta.radius]);
+
+  const mapPins = useMemo(
+    () =>
+      merged
+        .filter((m) => m.latitude != null && m.longitude != null)
+        .map((m) => ({
+          id: m.id,
+          name: m.title,
+          address: m.address || m.city || undefined,
+          lat: m.latitude as number,
+          lng: m.longitude as number,
+          isPick: m.isPetosaurasPick,
+        })),
+    [merged],
+  );
+
+  const onDirections = (l: DisplayPlace) => {
+    trackNearby("nearby_directions_click", { category });
+    trackNearby("nearby_result_click", { category });
+    const url =
+      l.latitude != null && l.longitude != null ? directionsUrl(l.latitude, l.longitude) : buildDirectionsUrl(l);
+    window.open(url, "_blank", "noopener");
   };
 
+  const openSuggest = () => {
+    trackNearby("nearby_suggest_place", { category });
+    setShowAdd(true);
+  };
+
+  const hasOsmResults = osmPlaces.length > 0 || showMap;
+
   return (
-    <div>
-      <div className="flex items-start justify-between gap-3 mb-2">
+    <div className="space-y-3">
+      <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
           <h3 className="font-heading font-bold text-base">{meta.emoji} {meta.title}</h3>
           <p className="text-xs text-muted-foreground font-body mt-0.5">{meta.subtitle}</p>
         </div>
-        <div className="flex items-center gap-1">
-          {isLocationDenied() && (
-            <button onClick={retryLocation} title="Use current location" className="text-primary p-1">
-              <Locate size={14} />
-            </button>
-          )}
-          <select
-            value={city}
-            onChange={(e) => handleCityChange(e.target.value)}
-            className="text-xs font-body font-bold bg-transparent border-0 px-2 py-1.5 cursor-pointer outline-none text-primary"
+        {geo && mapPins.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowMap((v) => !v)}
+            className="shrink-0 inline-flex items-center gap-1 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-body font-semibold text-primary"
           >
-            {CITY_OPTIONS.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-        </div>
+            <MapIcon className="w-3.5 h-3.5" />
+            {showMap ? "Hide map" : "Map"}
+          </button>
+        )}
       </div>
 
+      <CityPicker value={geo} onChange={handleGeoChange} placeholder="Search any city (Bengaluru, London, Austin…)" />
+
       <button
-        onClick={() => { trackNearby("nearby_plus_clicked", { category }); setShowAdd(true); }}
-        className="w-full mb-3 h-11 rounded-full bg-primary-light text-primary text-sm font-heading font-bold flex items-center justify-center gap-2 hover:bg-primary hover:text-primary-foreground transition-colors"
+        onClick={openSuggest}
+        className="w-full h-10 rounded-full bg-primary-light text-primary text-xs font-heading font-bold flex items-center justify-center gap-1.5 hover:bg-primary hover:text-primary-foreground transition-colors"
       >
-        <Plus size={16} /> Add {meta.title}
+        <Plus size={15} /> Suggest a {meta.singular}
       </button>
 
-      {usingFallback && (
-        <p className="text-[11px] text-muted-foreground mb-2 text-center">Showing cached Petosauras listings.</p>
+      {showMap && geo && (
+        <Suspense fallback={<div className="h-[220px] rounded-xl bg-muted animate-pulse" />}>
+          <NearbyMap centerLat={geo.lat} centerLng={geo.lng} places={mapPins} />
+        </Suspense>
       )}
 
-      {loading ? (
+      {detecting || loading ? (
         <div className="space-y-3">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="bg-card rounded-[22px] p-4 animate-pulse h-32" />
+            <div key={i} className="bg-card rounded-[18px] p-4 animate-pulse h-28 border border-border" />
           ))}
         </div>
+      ) : !geo && meta.osmCategory ? (
+        <div className="text-center py-10 paw-card p-5">
+          <p className="text-sm font-heading font-bold">Search your city or tap Near me</p>
+          <p className="text-xs text-muted-foreground mt-1">Works worldwide — India, Europe, US and beyond.</p>
+        </div>
       ) : merged.length === 0 ? (
-        <div className="text-center py-12">
-          <div className="text-5xl mb-2 opacity-60">{meta.emoji}</div>
-          <p className="text-sm font-heading font-bold">No {meta.title.toLowerCase()} listings yet</p>
-          <p className="text-xs text-muted-foreground mt-1">Be the first to add one for your city!</p>
+        <div className="text-center py-10 paw-card p-5 space-y-2">
+          <p className="text-sm font-heading font-bold">
+            We found 0 places. Know a great {meta.singular} nearby?
+          </p>
+          <button
+            type="button"
+            onClick={openSuggest}
+            className="inline-flex items-center gap-1 rounded-full bg-primary text-primary-foreground px-4 py-2 text-xs font-heading font-bold"
+          >
+            Suggest it
+          </button>
         </div>
       ) : (
         <div className="space-y-3">
-          {merged.map((l) => (
-            <article key={l.id} className="bg-card rounded-[22px] overflow-hidden border border-border shadow-sm">
-              {l.imageUrl ? (
-                <img src={l.imageUrl} alt={l.title} loading="lazy" className="w-full h-40 object-cover bg-muted" />
-              ) : (
-                <div className="w-full h-32 bg-gradient-to-br from-primary-light to-secondary/20 flex items-center justify-center">
-                  <span className="text-5xl opacity-70">{meta.emoji}</span>
-                </div>
-              )}
-              <div className="p-4 space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h4 className="font-heading font-bold text-sm truncate flex items-center gap-1">
-                      {l.title}
-                      {l.isVerified && <ShieldCheck size={14} className="text-primary shrink-0" />}
-                    </h4>
-                    <p className="text-[11px] text-muted-foreground font-body truncate">
-                      {[l.locality, l.city, l.state].filter(Boolean).join(", ")}
+          {merged.map((l) => {
+            const phoneHref = telUrl(l.phone);
+            const distLabel = formatDistance(l.distanceKm, geo?.country_code);
+            return (
+              <article key={l.id} className="bg-card rounded-[18px] overflow-hidden border border-border shadow-sm">
+                {l.imageUrl && (
+                  <img src={l.imageUrl} alt={l.title} loading="lazy" className="w-full h-36 object-cover bg-muted" />
+                )}
+                <div className="p-4 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <h4 className="font-heading font-bold text-sm truncate">{l.title}</h4>
+                        {l.isVerified && <ShieldCheck size={14} className="text-primary shrink-0" />}
+                        {l.isPetosaurasPick && (
+                          <span className="text-[10px] font-body font-bold px-2 py-0.5 rounded-full bg-accent/15 text-accent">
+                            Petosauras pick
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground font-body mt-0.5">
+                        {[l.address || [l.locality, l.city].filter(Boolean).join(", "), distLabel].filter(Boolean).join(" · ")}
+                      </p>
+                    </div>
+                    {l.rating != null && l.rating > 0 && (
+                      <span className="shrink-0 inline-flex items-center gap-1 text-xs font-body font-bold text-foreground bg-muted px-2 py-1 rounded-full">
+                        <Star size={12} className="fill-yellow-400 text-yellow-400" />
+                        {Number(l.rating).toFixed(1)}
+                      </span>
+                    )}
+                  </div>
+                  {l.openingHours && (
+                    <p className="text-[11px] text-muted-foreground font-body flex items-center gap-1">
+                      <Clock size={12} className="shrink-0" /> {l.openingHours}
                     </p>
+                  )}
+                  {l.description && <p className="text-xs text-muted-foreground font-body line-clamp-2">{l.description}</p>}
+                  <div className="flex flex-wrap gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onDirections(l)}
+                      className="text-xs font-body font-bold text-primary inline-flex items-center gap-1 hover:underline"
+                    >
+                      <MapPin size={12} /> Directions
+                    </button>
+                    {phoneHref && (
+                      <a
+                        href={phoneHref}
+                        onClick={() => trackNearby("nearby_result_click", { category })}
+                        className="text-xs font-body font-bold text-primary inline-flex items-center gap-1 hover:underline"
+                      >
+                        <Phone size={12} /> Call
+                      </a>
+                    )}
+                    {l.whatsapp && (
+                      <a
+                        href={`https://wa.me/${l.whatsapp.replace(/\D/g, "")}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs font-body font-bold text-secondary inline-flex items-center gap-1 hover:underline"
+                      >
+                        <MessageCircle size={12} /> WhatsApp
+                      </a>
+                    )}
+                    {l.website && (
+                      <a
+                        href={l.website}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => trackNearby("nearby_result_click", { category })}
+                        className="text-xs font-body font-bold text-primary inline-flex items-center gap-1 hover:underline"
+                      >
+                        <Globe size={12} /> Website
+                      </a>
+                    )}
                   </div>
-                  {l.rating != null ? (
-                    <span className="shrink-0 inline-flex items-center gap-1 text-xs font-body font-bold text-foreground bg-muted px-2 py-1 rounded-full">
-                      <Star size={12} className="fill-yellow-400 text-yellow-400" />
-                      {Number(l.rating).toFixed(1)}{l.ratingCount ? ` (${l.ratingCount})` : ""}
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-muted-foreground">Rating not available</span>
+                  {l.isDb && (
+                    <div className="flex gap-2 pt-2 border-t border-border">
+                      <button onClick={() => setCommentFor(l)} className="flex-1 text-xs font-heading font-bold py-1.5 rounded-full bg-muted hover:bg-primary-light hover:text-primary">💬 Comment</button>
+                      <button onClick={() => setRateFor(l)} className="flex-1 text-xs font-heading font-bold py-1.5 rounded-full bg-muted hover:bg-primary-light hover:text-primary">⭐ Rate</button>
+                    </div>
                   )}
                 </div>
-                {l.description && <p className="text-xs text-muted-foreground font-body line-clamp-2">{l.description}</p>}
-                {!!l.petAcceptance?.length && (
-                  <div className="flex flex-wrap gap-1">
-                    {l.petAcceptance!.map((p) => (
-                      <span key={p} className="text-[10px] bg-secondary-light text-secondary-foreground px-2 py-0.5 rounded-full font-body">{p}</span>
-                    ))}
-                  </div>
-                )}
-                {!l.petAcceptance?.length && l.category === "spa_grooming" && (
-                  <p className="text-[10px] text-muted-foreground italic">Pet acceptance to be confirmed</p>
-                )}
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button onClick={() => onDirections(l)} className="text-xs font-body font-bold text-primary inline-flex items-center gap-1 hover:underline">
-                    <MapPin size={12} /> Direction
-                  </button>
-                  {l.phone && (
-                    <a href={`tel:${l.phone}`} onClick={() => trackNearby("nearby_call_clicked", { category })} className="text-xs font-body font-bold text-primary inline-flex items-center gap-1 hover:underline">
-                      <Phone size={12} /> Call
-                    </a>
-                  )}
-                  {l.whatsapp && (
-                    <a href={`https://wa.me/${l.whatsapp.replace(/\D/g, "")}`} target="_blank" rel="noopener" onClick={() => trackNearby("nearby_whatsapp_clicked", { category })} className="text-xs font-body font-bold text-green-700 inline-flex items-center gap-1 hover:underline">
-                      <MessageCircle size={12} /> WhatsApp
-                    </a>
-                  )}
-                  {l.website && (
-                    <a href={l.website} target="_blank" rel="noopener" className="text-xs font-body font-bold text-primary inline-flex items-center gap-1 hover:underline">
-                      <Globe size={12} /> Website
-                    </a>
-                  )}
-                  {l.sourceUrl && (
-                    <a href={l.sourceUrl} target="_blank" rel="noopener" onClick={() => trackNearby("nearby_source_clicked", { category })} className="text-xs font-body text-muted-foreground inline-flex items-center gap-1 hover:underline">
-                      <ExternalLink size={12} /> Source
-                    </a>
-                  )}
-                </div>
-                <div className="flex gap-2 pt-2 border-t border-border">
-                  <button onClick={() => setCommentFor(l)} className="flex-1 text-xs font-heading font-bold py-2 rounded-full bg-muted hover:bg-primary-light hover:text-primary">💬 Comment</button>
-                  <button onClick={() => setRateFor(l)} className="flex-1 text-xs font-heading font-bold py-2 rounded-full bg-muted hover:bg-primary-light hover:text-primary">⭐ Rate</button>
-                </div>
-                {!l.isDb && (
-                  <p className="text-[10px] text-muted-foreground italic">Listing information may change. Please call before visiting.</p>
-                )}
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
+
+          {merged.length < 5 && (
+            <div className="paw-card p-4 text-center space-y-2">
+              <p className="text-xs text-muted-foreground font-body">
+                We found {merged.length} place{merged.length === 1 ? "" : "s"}. Know a great {meta.singular} nearby?
+              </p>
+              <button
+                type="button"
+                onClick={openSuggest}
+                className="text-xs font-heading font-bold text-primary hover:underline"
+              >
+                Suggest it →
+              </button>
+            </div>
+          )}
         </div>
       )}
+
+      {hasOsmResults && <OsmAttribution className="text-center pt-1" />}
 
       {commentFor && <NearbyCommentsSheet listing={commentFor} open={!!commentFor} onClose={() => setCommentFor(null)} />}
       {rateFor && <NearbyRatingSheet listing={rateFor} open={!!rateFor} onClose={() => setRateFor(null)} onRated={() => setRefreshKey((k) => k + 1)} />}

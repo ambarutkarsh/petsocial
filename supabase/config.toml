@@ -12,6 +12,12 @@ verify_jwt = false
 [functions.fetch-nearby-breeders]
 verify_jwt = false
 
+[functions.fetch-nearby-places]
+verify_jwt = false
+
+[functions.geocode]
+verify_jwt = false
+
 [functions.calculate-ideal-weight]
 verify_jwt = false
 

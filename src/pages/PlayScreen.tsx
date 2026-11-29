@@ -360,15 +360,14 @@ const FeedScreen = () => {
       let rawInput: string | null = null;
       if (overrideCity === "ALL") {
         dbCity = null;
-        label = "across India";
+        label = "near you";
       } else if (overrideCity && overrideCity !== "AUTO") {
         dbCity = overrideCity;
         label = overrideCity;
       } else {
-        // AUTO: prefer the freshly-detected GPS hint, then any stored gps city, then profile city.
         rawInput = rawCityHint ?? gpsRawCity ?? profile?.city ?? null;
         dbCity = resolveDbCity(rawInput);
-        label = dbCity || "across India";
+        label = dbCity || "near you";
       }
 
       let query = supabase
@@ -422,14 +421,10 @@ const FeedScreen = () => {
           });
         });
         try {
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?lat=${pos.coords.latitude}&lon=${pos.coords.longitude}&format=json&addressdetails=1`,
-            { headers: { "Accept-Language": "en" } }
-          );
-          const data = await res.json();
-          const a = data.address || {};
-          detectedRaw =
-            a.city || a.town || a.state_district || a.county || a.suburb || null;
+          const { data: rev } = await supabase.functions.invoke("geocode", {
+            body: { lat: pos.coords.latitude, lng: pos.coords.longitude, mode: "reverse" },
+          });
+          detectedRaw = rev?.result?.city || rev?.result?.name || null;
           if (detectedRaw) {
             setGpsRawCity(detectedRaw);
             setGpsDetectedCity(resolveDbCity(detectedRaw));
@@ -467,7 +462,7 @@ const FeedScreen = () => {
     try {
       const sub = NEARBY_SUB_PILLS.find(s => s.key === subKey);
       if (!sub) return;
-      const city = profile?.city || "India";
+      const city = profile?.city || "";
       const isPark = subKey === "parks";
       const fallbackQuery = `${sub.query || subKey} ${city}`.trim();
       const body: any = isPark
@@ -889,7 +884,7 @@ const FeedScreen = () => {
           {p.rating > 0 && <span className="text-xs flex items-center gap-1"><StarIcon className="w-3 h-3 fill-warning text-warning" />{p.rating}</span>}
           {p.distance_km && <span className="text-xs text-muted-foreground">{p.distance_km} km</span>}
         </div>
-        <Button size="sm" variant="outline" className="mt-3 w-full" onClick={() => window.open(`https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}&query_place_id=${p.place_id}`, "_blank")}>
+        <Button size="sm" variant="outline" className="mt-3 w-full" onClick={() => window.open(`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`, "_blank", "noopener")}>
           <LocationPinIcon className="w-3 h-3" /> Get Directions
         </Button>
       </article>
@@ -1087,92 +1082,8 @@ const FeedScreen = () => {
           {showFindMates && renderMateCard()}
 
           {/* Nearby */}
-          {showNearby && nearbySub === "restaurants" && (
-            <>
-              <div className="flex items-start justify-between gap-3 mb-1">
-                <div className="flex-1 min-w-0">
-                  <h3 className="font-heading font-bold text-base">🍽️ Pet-Friendly Restaurants</h3>
-                  <p className="text-xs text-muted-foreground font-body mt-0.5">
-                    {restaurantsLoading || detectingLocation
-                      ? "Loading…"
-                      : `${restaurants.length} place${restaurants.length === 1 ? "" : "s"} ${
-                          restaurantCityLabel === "across India" ? "across India" : `in ${restaurantCityLabel}`
-                        }`}
-                  </p>
-                </div>
-                <select
-                  value={restaurantCity || "AUTO"}
-                  onChange={(e) => setRestaurantCity(e.target.value === "AUTO" ? null : e.target.value)}
-                  style={{ color: "#7B5EA7" }}
-                  className="text-xs font-body font-bold bg-transparent border-0 px-2 py-1.5 cursor-pointer outline-none"
-                >
-                  <option value="AUTO">Auto</option>
-                  <option value="ALL">All Cities</option>
-                  {RESTAURANT_CITIES.map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* GPS-detected location indicator */}
-              {!restaurantCity && gpsDetectedCity && !detectingLocation && (
-                <p className="text-xs text-muted-foreground font-body mb-2" style={{ fontSize: 12 }}>
-                  📍 Near {gpsDetectedCity}
-                </p>
-              )}
-
-              {/* "City not in DB" friendly notice — shown above the all-cities fallback */}
-              {!restaurantsLoading && !detectingLocation && cityNotInDb && !restaurantCity && (
-                <div className="bg-card text-center py-5 px-4 mb-3" style={{ borderRadius: 22, border: "1px solid rgba(123,94,167,0.10)" }}>
-                  <div className="text-4xl mb-1 opacity-70">🗺️</div>
-                  <p className="text-sm font-heading font-bold">
-                    No restaurants listed for {cityNotInDb} yet.
-                  </p>
-                  <p className="text-xs text-muted-foreground font-body mt-1">
-                    Showing pet-friendly restaurants from nearby cities
-                  </p>
-                </div>
-              )}
-
-              {detectingLocation ? (
-                <div className="bg-card text-center py-10 px-4 animate-pulse" style={{ borderRadius: 22, border: "1px solid rgba(123,94,167,0.10)" }}>
-                  <div className="text-2xl mb-2" style={{ color: "#7B5EA7" }}>📍</div>
-                  <p className="text-sm font-heading font-bold">Finding restaurants near you…</p>
-                </div>
-              ) : restaurantsLoading ? (
-                <div className="space-y-3">
-                  {[1, 2, 3].map((i) => (
-                    <div key={i} className="bg-card overflow-hidden animate-pulse" style={{ borderRadius: 22, border: "1px solid rgba(123,94,167,0.10)" }}>
-                      <div className="bg-muted" style={{ height: 220 }} />
-                      <div className="p-4 space-y-2">
-                        <div className="h-4 bg-muted rounded w-2/3" />
-                        <div className="h-3 bg-muted rounded w-1/2" />
-                        <div className="h-3 bg-muted rounded w-1/3" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : restaurantsError ? (
-                <div className="text-center py-12">
-                  <p className="text-sm text-muted-foreground font-body">Unable to load restaurants right now.</p>
-                  <Button size="sm" className="mt-3" onClick={() => fetchRestaurants(restaurantCity || "AUTO")}>Retry</Button>
-                </div>
-              ) : restaurants.length === 0 ? (
-                <div className="text-center py-12">
-                  <div className="text-5xl mb-2 opacity-60">🍽️</div>
-                  <p className="text-sm font-heading font-bold">No pet-friendly restaurants found</p>
-                  <p className="text-xs text-muted-foreground font-body mt-1">Try selecting a different city</p>
-                  <Button size="sm" className="mt-3" onClick={() => setRestaurantCity("ALL")}>
-                    Browse All Cities →
-                  </Button>
-                </div>
-              ) : (
-                restaurants.map(renderRestaurantCard)
-              )}
-            </>
-          )}
-          {showNearby && nearbySub !== "restaurants" && (
-            <NearbyListings category={nearbySub as any} />
+          {showNearby && (
+            <NearbyListings category={(nearbySub === "restaurants" ? "pet_restaurants" : nearbySub) as any} />
           )}
         </div>
       </div>

@@ -1,100 +1,83 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { z } from "npm:zod@3";
+import { geocodeForward, OSM_ATTRIBUTION, searchPlacesWithCache } from "../_shared/places.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+const BodySchema = z.object({
+  lat: z.coerce.number().min(-90).max(90).optional(),
+  lng: z.coerce.number().min(-180).max(180).optional(),
+  query: z.string().max(120).optional(),
+  radius: z.coerce.number().min(500).max(25000).optional().default(5000),
+  emergency: z.boolean().optional().default(false),
+});
 
-function haversine(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
-    const GOOGLE_PLACES_API_KEY = Deno.env.get("GOOGLE_PLACES_API_KEY");
-    if (!GOOGLE_PLACES_API_KEY) throw new Error("GOOGLE_PLACES_API_KEY not configured");
-
-    const body = await req.json();
-    let { lat, lng, radius = 5000 } = body;
-
-    // Geocode if query provided
-    if (body.query) {
-      const geoUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(body.query + " India")}&key=${GOOGLE_PLACES_API_KEY}`;
-      const geoRes = await fetch(geoUrl);
-      const geoData = await geoRes.json();
-      if (!geoData.results?.length) {
-        return new Response(JSON.stringify({ clinics: [], error: "Could not find location" }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
-      }
-      lat = geoData.results[0].geometry.location.lat;
-      lng = geoData.results[0].geometry.location.lng;
+    const raw = (await req.json().catch(() => ({}))) || {};
+    const parsed = BodySchema.safeParse(raw);
+    if (!parsed.success) {
+      return new Response(
+        JSON.stringify({ error: parsed.error.flatten().fieldErrors, clinics: [], places: [], attribution: OSM_ATTRIBUTION }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
     }
 
-    // Nearby search
-    const searchUrl = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${lat},${lng}&radius=${radius}&type=veterinary_care&key=${GOOGLE_PLACES_API_KEY}`;
-    const searchRes = await fetch(searchUrl);
-    const searchData = await searchRes.json();
-    const places = (searchData.results || []).slice(0, 10);
+    let { lat, lng, query, radius, emergency } = parsed.data;
+    let countryCode: string | null = null;
 
-    // Fetch details for each
-    const clinics = await Promise.all(
-      places.map(async (p: any) => {
-        try {
-          const detUrl = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${p.place_id}&fields=name,formatted_address,rating,user_ratings_total,reviews,opening_hours,formatted_phone_number,geometry&key=${GOOGLE_PLACES_API_KEY}`;
-          const detRes = await fetch(detUrl);
-          const detData = await detRes.json();
-          const d = detData.result || {};
-          const cLat = d.geometry?.location?.lat || p.geometry?.location?.lat;
-          const cLng = d.geometry?.location?.lng || p.geometry?.location?.lng;
-          return {
-            name: d.name || p.name,
-            address: d.formatted_address || p.vicinity || "",
-            phone: d.formatted_phone_number || "",
-            rating: d.rating || p.rating || 0,
-            user_ratings_total: d.user_ratings_total || p.user_ratings_total || 0,
-            reviews: (d.reviews || []).slice(0, 5),
-            is_open: d.opening_hours?.open_now ?? p.opening_hours?.open_now ?? false,
-            place_id: p.place_id,
-            distance_km: haversine(lat, lng, cLat, cLng),
-            lat: cLat,
-            lng: cLng,
-          };
-        } catch {
-          return {
-            name: p.name,
-            address: p.vicinity || "",
-            phone: "",
-            rating: p.rating || 0,
-            user_ratings_total: p.user_ratings_total || 0,
-            reviews: [],
-            is_open: p.opening_hours?.open_now ?? false,
-            place_id: p.place_id,
-            distance_km: haversine(lat, lng, p.geometry?.location?.lat, p.geometry?.location?.lng),
-            lat: p.geometry?.location?.lat,
-            lng: p.geometry?.location?.lng,
-          };
-        }
-      })
+    if ((lat === undefined || lng === undefined) && query && query.trim().length >= 2) {
+      const geo = await geocodeForward(query.trim());
+      const first = geo.results[0];
+      if (!first) {
+        return new Response(
+          JSON.stringify({ clinics: [], places: [], error: "Could not find location", attribution: OSM_ATTRIBUTION }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
+      lat = first.lat;
+      lng = first.lng;
+      countryCode = first.country_code;
+    }
+
+    if (lat === undefined || lng === undefined) {
+      return new Response(
+        JSON.stringify({ clinics: [], places: [], error: "Provide lat/lng or query", attribution: OSM_ATTRIBUTION }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
+    const category = emergency ? "emergency_vets" : "vets";
+    const result = await searchPlacesWithCache(req, category, lat, lng, radius);
+    if (result.rate_limited) {
+      return new Response(
+        JSON.stringify({
+          error: "Too many searches right now. Please try again shortly.",
+          clinics: [],
+          places: [],
+          attribution: OSM_ATTRIBUTION,
+        }),
+        { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
+    return new Response(
+      JSON.stringify({
+        clinics: result.places,
+        places: result.places,
+        lat,
+        lng,
+        provider: result.provider,
+        cache_hit: result.cache_hit,
+        attribution: result.attribution,
+        ...(countryCode ? { country_code: countryCode } : {}),
+      }),
+      { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
-
-    clinics.sort((a, b) => a.distance_km - b.distance_km);
-
-    // Static map URL
-    const markers = clinics.map((c) => `${c.lat},${c.lng}`).join("|");
-    const staticMapUrl = `https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lng}&zoom=13&size=680x300&markers=color:red|${markers}&key=${GOOGLE_PLACES_API_KEY}`;
-
-    return new Response(JSON.stringify({ clinics, staticMapUrl, lat, lng }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
   } catch (e: any) {
-    return new Response(JSON.stringify({ error: e.message, clinics: [] }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return new Response(
+      JSON.stringify({ error: e?.message || String(e), clinics: [], places: [], attribution: OSM_ATTRIBUTION }),
+      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+    );
   }
 });

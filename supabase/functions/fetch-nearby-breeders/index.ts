@@ -1,40 +1,74 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { z } from "npm:zod@3";
+import { geocodeForward, OSM_ATTRIBUTION, searchPlacesWithCache } from "../_shared/places.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+const BodySchema = z.object({
+  breed: z.string().max(100).optional(),
+  city: z.string().max(120).optional(),
+  lat: z.coerce.number().min(-90).max(90).optional(),
+  lng: z.coerce.number().min(-180).max(180).optional(),
+  radius: z.coerce.number().min(500).max(25000).optional().default(10000),
+});
 
-serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
-    const GOOGLE_PLACES_API_KEY = Deno.env.get("GOOGLE_PLACES_API_KEY");
-    if (!GOOGLE_PLACES_API_KEY) throw new Error("GOOGLE_PLACES_API_KEY not configured");
+    const raw = (await req.json().catch(() => ({}))) || {};
+    const parsed = BodySchema.safeParse(raw);
+    if (!parsed.success) {
+      return new Response(
+        JSON.stringify({ error: parsed.error.flatten().fieldErrors, breeders: [], places: [], attribution: OSM_ATTRIBUTION }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
 
-    const { breed, city } = await req.json();
-    if (!breed || !city) throw new Error("breed and city required");
+    let { city, lat, lng, radius } = parsed.data;
+    if ((lat === undefined || lng === undefined) && city && city.trim().length >= 2) {
+      const geo = await geocodeForward(city.trim());
+      const first = geo.results[0];
+      if (first) {
+        lat = first.lat;
+        lng = first.lng;
+      }
+    }
 
-    const query = encodeURIComponent(`${breed} breeder ${city} India`);
-    const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${query}&key=${GOOGLE_PLACES_API_KEY}`;
-    const res = await fetch(url);
-    const data = await res.json();
+    if (lat === undefined || lng === undefined) {
+      return new Response(
+        JSON.stringify({ breeders: [], places: [], attribution: OSM_ATTRIBUTION }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
 
-    const breeders = (data.results || []).slice(0, 8).map((p: any) => ({
-      name: p.name,
-      address: p.formatted_address || "",
-      rating: p.rating || 0,
-      place_id: p.place_id,
-      phone: "",
-    }));
+    const result = await searchPlacesWithCache(req, "breeders", lat, lng, radius);
+    if (result.rate_limited) {
+      return new Response(
+        JSON.stringify({
+          error: "Too many searches right now. Please try again shortly.",
+          breeders: [],
+          places: [],
+          attribution: OSM_ATTRIBUTION,
+        }),
+        { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
 
-    return new Response(JSON.stringify({ breeders }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return new Response(
+      JSON.stringify({
+        breeders: result.places,
+        places: result.places,
+        lat,
+        lng,
+        provider: result.provider,
+        cache_hit: result.cache_hit,
+        attribution: result.attribution,
+      }),
+      { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+    );
   } catch (e: any) {
-    return new Response(JSON.stringify({ error: e.message, breeders: [] }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return new Response(
+      JSON.stringify({ error: e?.message || String(e), breeders: [], places: [], attribution: OSM_ATTRIBUTION }),
+      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+    );
   }
 });

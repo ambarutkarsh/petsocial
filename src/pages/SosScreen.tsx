@@ -2,9 +2,12 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { useState } from "react";
-import { Loader2, Phone } from "lucide-react";
+import { Clock, Loader2, Phone } from "lucide-react";
 import { LocationPinIcon } from "@/components/icons/PetosauraIcons";
 import HubSubLayout from "@/components/HubSubLayout";
+import OsmAttribution from "@/components/nearby/OsmAttribution";
+import { directionsUrl, formatDistance, reverseGeocode, telUrl } from "@/lib/geo";
+import { trackEvent } from "@/lib/analytics";
 
 const HELPLINES = [
   { name: "Blue Cross India", phone: "044-22350170" },
@@ -15,6 +18,7 @@ const HELPLINES = [
 const SosScreen = () => {
   const [loading, setLoading] = useState(false);
   const [vets, setVets] = useState<any[]>([]);
+  const [countryCode, setCountryCode] = useState<string | null>(null);
 
   const findEmergencyVet = async () => {
     setLoading(true);
@@ -22,18 +26,29 @@ const SosScreen = () => {
       const pos = await new Promise<GeolocationPosition>((res, rej) =>
         navigator.geolocation.getCurrentPosition(res, rej)
       );
-      const { data, error } = await supabase.functions.invoke("fetch-nearby-places", {
-        body: {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          type: "veterinary_care",
-          keyword: "emergency",
-          radius: 10000,
-        },
+      const [placesRes, rev] = await Promise.all([
+        supabase.functions.invoke("fetch-nearby-places", {
+          body: {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            category: "emergency_vets",
+            radius: 10000,
+          },
+        }),
+        reverseGeocode(pos.coords.latitude, pos.coords.longitude).catch(() => null),
+      ]);
+      if (placesRes.error) throw placesRes.error;
+      const cc = rev?.country_code || null;
+      setCountryCode(cc);
+      const data = placesRes.data;
+      trackEvent("nearby_search", {
+        category: "emergency_vets",
+        country: cc || "unknown",
+        provider: data?.provider || "osm",
+        cache_hit: Boolean(data?.cache_hit),
       });
-      if (error) throw error;
-      setVets((data?.places || []).slice(0, 3));
-      if (!data?.places?.length) toast.info("No emergency vets found in 10km");
+      setVets((data?.places || []).slice(0, 5));
+      if (!data?.places?.length) toast.info("No emergency vets found nearby");
     } catch {
       toast.error("Could not get location");
     } finally {
@@ -63,28 +78,54 @@ const SosScreen = () => {
         {vets.length > 0 && (
           <div className="space-y-2">
             <h3 className="font-heading font-bold text-sm">Nearest emergency vets</h3>
-            {vets.map((v) => (
-              <div key={v.place_id} className="paw-card p-3">
-                <p className="font-heading font-bold text-sm">{v.name}</p>
-                <p className="text-xs text-muted-foreground font-body">
-                  {v.address} · {v.distance_km} km
-                </p>
-                <div className="flex gap-2 mt-2">
-                  <Button
-                    size="sm"
-                    className="flex-1"
-                    onClick={() =>
-                      window.open(
-                        `https://www.google.com/maps/search/?api=1&query=${v.lat},${v.lng}&query_place_id=${v.place_id}`,
-                        "_blank"
-                      )
-                    }
-                  >
-                    <LocationPinIcon className="w-4 h-4" /> Directions
-                  </Button>
+            {vets.map((v) => {
+              const phoneHref = telUrl(v.phone);
+              return (
+                <div key={v.place_id} className="paw-card p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-heading font-bold text-sm">{v.name}</p>
+                    {v.is_emergency && (
+                      <span className="text-[10px] font-body font-bold px-2 py-0.5 rounded-full bg-destructive/15 text-destructive shrink-0">
+                        24/7 / ER
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground font-body mt-0.5">
+                    {[v.address, formatDistance(v.distance_km, countryCode)].filter(Boolean).join(" · ")}
+                  </p>
+                  {v.opening_hours && (
+                    <p className="text-[11px] text-muted-foreground font-body flex items-center gap-1 mt-1">
+                      <Clock className="w-3 h-3 shrink-0" /> {v.opening_hours}
+                    </p>
+                  )}
+                  <div className="flex gap-2 mt-2">
+                    {phoneHref && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="flex-1"
+                        asChild
+                      >
+                        <a href={phoneHref} onClick={() => trackEvent("nearby_result_click", { category: "emergency_vets" })}>
+                          <Phone className="w-4 h-4 mr-1" /> Call
+                        </a>
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      className="flex-1"
+                      onClick={() => {
+                        trackEvent("nearby_directions_click", { category: "emergency_vets" });
+                        window.open(directionsUrl(v.lat, v.lng), "_blank", "noopener");
+                      }}
+                    >
+                      <LocationPinIcon className="w-4 h-4 mr-1" /> Directions
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
+            <OsmAttribution className="text-center pt-1" />
           </div>
         )}
 

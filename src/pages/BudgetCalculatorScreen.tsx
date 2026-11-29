@@ -11,6 +11,8 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { petTypes, breedsByType, indianStates } from "@/lib/registrationData";
+import { directionsUrl } from "@/lib/geo";
+import OsmAttribution from "@/components/nearby/OsmAttribution";
 import { citiesByState } from "@/lib/indianCities";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { trackEvent } from "@/lib/analytics";
@@ -65,6 +67,7 @@ const BudgetCalculatorScreen = ({ embedded = false }: BudgetCalculatorScreenProp
   const [saving, setSaving] = useState(false);
   const [breeders, setBreeders] = useState<any[]>([]);
   const [loadingBreeders, setLoadingBreeders] = useState(false);
+  const [breedersSearched, setBreedersSearched] = useState(false);
 
   const savedState = profile?.state;
   const savedCity = profile?.city;
@@ -84,9 +87,16 @@ const BudgetCalculatorScreen = ({ embedded = false }: BudgetCalculatorScreenProp
   const findBreeders = async () => {
     if (!newBreed || !effectiveCity) return;
     setLoadingBreeders(true);
+    setBreedersSearched(true);
     try {
       const { data } = await supabase.functions.invoke("fetch-nearby-breeders", { body: { breed: newBreed, city: effectiveCity } });
       setBreeders(data?.breeders || []);
+      trackEvent("nearby_search", {
+        category: "breeders",
+        country: "unknown",
+        provider: data?.provider || "osm",
+        cache_hit: Boolean(data?.cache_hit),
+      });
     } catch { /* ignore */ }
     setLoadingBreeders(false);
   };
@@ -258,16 +268,23 @@ const BudgetCalculatorScreen = ({ embedded = false }: BudgetCalculatorScreenProp
                 </div>
                 {breeders.length > 0 && (
                   <div className="mt-3 space-y-2">
-                    <p className="text-[10px] text-muted-foreground">Results from Google — verify credentials before visiting</p>
+                    <p className="text-[10px] text-muted-foreground">Verify breeder credentials and animal welfare standards before visiting</p>
                     {breeders.map((b: any) => (
                       <div key={b.place_id} className="bg-muted/50 rounded-lg p-2.5 text-xs">
                         <p className="font-semibold">{b.name}</p>
-                        <p className="text-muted-foreground">{b.address}</p>
-                        {b.rating > 0 && <p className="text-amber-600">⭐ {b.rating}</p>}
-                        <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.name)}&query_place_id=${b.place_id}`}
+                        {b.address && <p className="text-muted-foreground">{b.address}</p>}
+                        {b.rating != null && b.rating > 0 && <p className="text-amber-600">⭐ {b.rating}</p>}
+                        <a href={directionsUrl(b.lat, b.lng)}
                           target="_blank" rel="noopener noreferrer" className="text-primary font-medium">Open in Maps</a>
                       </div>
                     ))}
+                    <OsmAttribution />
+                  </div>
+                )}
+                {breedersSearched && !loadingBreeders && breeders.length === 0 && (
+                  <div className="mt-3 text-xs text-muted-foreground space-y-1">
+                    <p>No breeders listed in OpenStreetMap near {effectiveCity}. Consider checking local shelters or rescue groups too.</p>
+                    <OsmAttribution />
                   </div>
                 )}
               </div>

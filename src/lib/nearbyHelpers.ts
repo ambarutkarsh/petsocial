@@ -1,10 +1,12 @@
 import { supabase } from "@/integrations/supabase/client";
 import { trackEvent } from "@/lib/analytics";
+import { directionsUrl, directionsUrlFromQuery } from "@/lib/geo";
 
 export type NearbyCategory =
   | "pet_restaurant"
   | "pet_restaurants"
   | "vets"
+  | "pet_store"
   | "spa_grooming"
   | "pet_park"
   | "pet_show"
@@ -49,10 +51,10 @@ export function seedListingId(parts: (string | null | undefined)[]): string {
 
 export function buildDirectionsUrl(l: Pick<NormalizedListing, "latitude" | "longitude" | "address" | "city" | "title">) {
   if (l.latitude != null && l.longitude != null) {
-    return `https://www.google.com/maps/search/?api=1&query=${l.latitude},${l.longitude}`;
+    return directionsUrl(l.latitude, l.longitude);
   }
-  const q = l.address ? `${l.address}, ${l.city}, India` : `${l.title}, ${l.city}, India`;
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+  const q = [l.address || l.title, l.city].filter(Boolean).join(", ");
+  return directionsUrlFromQuery(q);
 }
 
 /** Ensure a stable DB id for a listing — inserts the JSON seed listing into nearby_listings on first user interaction. */

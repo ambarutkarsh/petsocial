@@ -7,6 +7,8 @@ import { Loader2, X } from "lucide-react";
 import { trackNearby, NearbyCategory } from "@/lib/nearbyHelpers";
 
 const CATEGORY_OPTIONS: { key: NearbyCategory; emoji: string; label: string }[] = [
+  { key: "vets", emoji: "🩺", label: "Vets" },
+  { key: "pet_store", emoji: "🛍️", label: "Pet Shops" },
   { key: "pet_restaurant", emoji: "🍽️", label: "Pet Restaurants" },
   { key: "spa_grooming", emoji: "💆", label: "Spa & Grooming" },
   { key: "pet_park", emoji: "🌳", label: "Pet Parks" },
@@ -69,6 +71,7 @@ const AddNearbyListingSheet = ({ open, initialCategory, onClose, onCreated }: Pr
       } as any);
       if (error) throw error;
       trackNearby("nearby_add_flow_completed", { category });
+      trackNearby("nearby_suggest_place", { category });
       toast.success("Added successfully to NearBy!");
       onCreated?.(category);
       close();

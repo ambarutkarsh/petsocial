@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Stethoscope, UtensilsCrossed, PersonStanding, Sparkles as SparklesIcon, Trees, PartyPopper, Home, PlaneTakeoff, Truck, Car } from "lucide-react";
+import { Stethoscope, UtensilsCrossed, PersonStanding, Sparkles as SparklesIcon, Trees, PartyPopper, Home, PlaneTakeoff, Truck, Car, ShoppingBag, HeartHandshake } from "lucide-react";
 import { toast } from "sonner";
 
 import MobileLayout from "@/components/MobileLayout";
@@ -14,8 +14,10 @@ type TopTab = "services" | "places";
 
 const SERVICES_CATEGORIES = [
   { key: "vets", label: "Vets", emoji: "🩺", Icon: Stethoscope },
+  { key: "pet-shops", label: "Pet Shops", emoji: "🛍️", Icon: ShoppingBag },
   { key: "boarding", label: "Boarding", emoji: "🏠", Icon: Home },
   { key: "spa-grooming", label: "Spa & Grooming", emoji: "💆", Icon: SparklesIcon },
+  { key: "shelters", label: "Shelters", emoji: "🐾", Icon: HeartHandshake },
   { key: "walker", label: "Walker", emoji: "🚶", Icon: PersonStanding },
   { key: "petcation", label: "Petcation", emoji: "✈️", Icon: PlaneTakeoff },
   { key: "pet-moving", label: "Pet Moving", emoji: "🚛", Icon: Truck },
@@ -36,8 +38,10 @@ const PLACES_CATEGORIES = [
   { key: "pet-shows", label: "Pet Shows", emoji: "🎪", Icon: PartyPopper },
 ] as const;
 
-const CATEGORY_MAP: Record<string, "spa_grooming" | "pet_park" | "pet_show" | "boarding" | "vets" | "pet_restaurants"> = {
+const CATEGORY_MAP: Record<string, "spa_grooming" | "pet_park" | "pet_show" | "boarding" | "vets" | "pet_restaurants" | "pet_store" | "help_stray"> = {
   vets: "vets",
+  "pet-shops": "pet_store",
+  shelters: "help_stray",
   "pet-restaurants": "pet_restaurants",
   "spa-grooming": "spa_grooming",
   "pet-parks": "pet_park",
@@ -105,7 +109,7 @@ const NearbyScreen = () => {
             ? `${[...SERVICES_CATEGORIES, ...PLACES_CATEGORIES].find((c) => c.key === category)?.label || "Pet Places"} Near You | Petosauras`
             : "Pet-Friendly Places & Services Near You | Petosauras"
         }
-        description="Discover trusted vets, pet-friendly cafés, parks, boarding, and grooming services near you in India on Petosauras."
+        description="Discover trusted vets, pet-friendly cafés, parks, pet shops, boarding, and grooming services near you worldwide on Petosauras."
         canonical={category ? `/nearby/${category}` : "/nearby"}
       />
       <div className="pb-32">
