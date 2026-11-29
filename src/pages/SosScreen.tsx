@@ -19,13 +19,21 @@ const SosScreen = () => {
   const [loading, setLoading] = useState(false);
   const [vets, setVets] = useState<any[]>([]);
   const [countryCode, setCountryCode] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const findEmergencyVet = async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
-      const pos = await new Promise<GeolocationPosition>((res, rej) =>
-        navigator.geolocation.getCurrentPosition(res, rej)
-      );
+      let pos: GeolocationPosition;
+      try {
+        pos = await new Promise<GeolocationPosition>((res, rej) =>
+          navigator.geolocation.getCurrentPosition(res, rej)
+        );
+      } catch {
+        toast.error("Could not get location");
+        return;
+      }
       const [placesRes, rev] = await Promise.all([
         supabase.functions.invoke("fetch-nearby-places", {
           body: {
@@ -37,7 +45,11 @@ const SosScreen = () => {
         }),
         reverseGeocode(pos.coords.latitude, pos.coords.longitude).catch(() => null),
       ]);
-      if (placesRes.error) throw placesRes.error;
+      if (placesRes.error || placesRes.data?.upstream_unavailable || placesRes.data?.error) {
+        setVets([]);
+        setLoadFailed(true);
+        return;
+      }
       const cc = rev?.country_code || null;
       setCountryCode(cc);
       const data = placesRes.data;
@@ -50,7 +62,8 @@ const SosScreen = () => {
       setVets((data?.places || []).slice(0, 5));
       if (!data?.places?.length) toast.info("No emergency vets found nearby");
     } catch {
-      toast.error("Could not get location");
+      setVets([]);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -74,6 +87,17 @@ const SosScreen = () => {
             Tap to find nearest 24-hour vet
           </p>
         </div>
+
+        {loadFailed && !loading && (
+          <div className="paw-card p-5 text-center space-y-3">
+            <p className="text-sm font-heading font-bold">
+              Couldn&apos;t load places right now, try again in a minute
+            </p>
+            <Button size="sm" variant="outline" onClick={findEmergencyVet}>
+              Try again
+            </Button>
+          </div>
+        )}
 
         {vets.length > 0 && (
           <div className="space-y-2">

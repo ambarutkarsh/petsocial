@@ -91,6 +91,7 @@ const NearbyListings = ({ category }: Props) => {
   const [curatedPicks, setCuratedPicks] = useState<DisplayPlace[]>([]);
   const [dbRows, setDbRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [showMap, setShowMap] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [commentFor, setCommentFor] = useState<NormalizedListing | null>(null);
@@ -132,6 +133,7 @@ const NearbyListings = ({ category }: Props) => {
     let active = true;
     (async () => {
       setLoading(true);
+      setLoadFailed(false);
       const radiusMeters = meta.radius || 5000;
       const radiusKm = radiusMeters / 1000;
       try {
@@ -165,7 +167,10 @@ const NearbyListings = ({ category }: Props) => {
 
         setDbRows(dbRes.data || []);
 
-        if (osmRes.data?.places) {
+        if (meta.osmCategory && geo && (osmRes.error || osmRes.data?.upstream_unavailable || osmRes.data?.error)) {
+          setLoadFailed(true);
+          setOsmPlaces([]);
+        } else if (osmRes.data?.places) {
           trackNearby("nearby_search", {
             category: meta.osmCategory,
             country: geo?.country_code || "unknown",
@@ -225,6 +230,11 @@ const NearbyListings = ({ category }: Props) => {
           setCuratedPicks(picks);
         } else {
           setCuratedPicks([]);
+        }
+      } catch {
+        if (active && meta.osmCategory && geo) {
+          setLoadFailed(true);
+          setOsmPlaces([]);
         }
       } finally {
         if (active) setLoading(false);
@@ -344,6 +354,19 @@ const NearbyListings = ({ category }: Props) => {
           <p className="text-sm font-heading font-bold">Search your city or tap Near me</p>
           <p className="text-xs text-muted-foreground mt-1">Works worldwide — India, Europe, US and beyond.</p>
         </div>
+      ) : loadFailed && merged.length === 0 ? (
+        <div className="text-center py-10 paw-card p-5 space-y-3">
+          <p className="text-sm font-heading font-bold">
+            Couldn&apos;t load places right now, try again in a minute
+          </p>
+          <button
+            type="button"
+            onClick={() => setRefreshKey((k) => k + 1)}
+            className="inline-flex items-center gap-1 rounded-full bg-primary text-primary-foreground px-4 py-2 text-xs font-heading font-bold"
+          >
+            Try again
+          </button>
+        </div>
       ) : merged.length === 0 ? (
         <div className="text-center py-10 paw-card p-5 space-y-2">
           <p className="text-sm font-heading font-bold">
@@ -445,6 +468,21 @@ const NearbyListings = ({ category }: Props) => {
               </article>
             );
           })}
+
+          {loadFailed && (
+            <div className="paw-card p-4 text-center space-y-2">
+              <p className="text-xs text-muted-foreground font-body">
+                Couldn&apos;t load places right now, try again in a minute
+              </p>
+              <button
+                type="button"
+                onClick={() => setRefreshKey((k) => k + 1)}
+                className="text-xs font-heading font-bold text-primary hover:underline"
+              >
+                Try again
+              </button>
+            </div>
+          )}
 
           {merged.length < 5 && (
             <div className="paw-card p-4 text-center space-y-2">

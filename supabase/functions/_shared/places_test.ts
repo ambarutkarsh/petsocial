@@ -5,6 +5,7 @@ import {
   buildOverpassQuery,
   isEmergencyVetTags,
   normalizeOsmElements,
+  OVERPASS_ENDPOINTS,
   radiusBucket,
   resolveCategory,
 } from "./places.ts";
@@ -75,4 +76,11 @@ Deno.test("resolveCategory maps legacy Google types and Nearby slugs", () => {
   assertEquals(resolveCategory({ category: "spa_grooming" }), "grooming");
   assertEquals(resolveCategory({ category: "pet_restaurants" }), "cafes");
   assertEquals(resolveCategory({ category: "help_stray" }), "shelters");
+});
+
+Deno.test("OVERPASS_ENDPOINTS only includes overpass-api.de and overpass.private.coffee", () => {
+  assertEquals(OVERPASS_ENDPOINTS, [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+  ]);
 });

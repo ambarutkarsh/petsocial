@@ -56,8 +56,11 @@ const VetNearMeScreen = ({ embedded = false }: VetNearMeScreenProps) => {
       const { data, error: fnError } = await supabase.functions.invoke("fetch-nearby-vets", {
         body: { lat: loc.lat, lng: loc.lng, radius: 5000 },
       });
-      if (fnError) throw fnError;
-      if (data?.error) throw new Error(data.error);
+      if (fnError || data?.upstream_unavailable || data?.error) {
+        setResults([]);
+        setError("Couldn't load places right now, try again in a minute");
+        return;
+      }
       setResults(data.clinics || []);
       trackEvent("nearby_search", {
         category: "vets",
@@ -65,8 +68,9 @@ const VetNearMeScreen = ({ embedded = false }: VetNearMeScreenProps) => {
         provider: data?.provider || "osm",
         cache_hit: Boolean(data?.cache_hit),
       });
-    } catch (e: any) {
-      setError(e.message || "Unable to fetch results. Please try again.");
+    } catch {
+      setResults([]);
+      setError("Couldn't load places right now, try again in a minute");
     } finally {
       setLoading(false);
     }
@@ -121,10 +125,10 @@ const VetNearMeScreen = ({ embedded = false }: VetNearMeScreenProps) => {
       </div>
 
       {error && (
-        <div className="text-center py-8">
-          <p className="text-sm text-destructive mb-3">{error}</p>
+        <div className="text-center py-8 paw-card p-5 space-y-3">
+          <p className="text-sm font-heading font-bold">{error}</p>
           {geo && (
-            <Button variant="outline" size="sm" onClick={() => fetchVets(geo)}>Try Again</Button>
+            <Button variant="outline" size="sm" onClick={() => fetchVets(geo)}>Try again</Button>
           )}
         </div>
       )}

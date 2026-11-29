@@ -70,6 +70,7 @@ Deno.serve(async (req) => {
         provider: result.provider,
         cache_hit: result.cache_hit,
         attribution: result.attribution,
+        ...(result.upstream_unavailable ? { upstream_unavailable: true } : {}),
         ...(countryCode ? { country_code: countryCode } : {}),
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },

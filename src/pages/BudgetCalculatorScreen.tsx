@@ -68,6 +68,7 @@ const BudgetCalculatorScreen = ({ embedded = false }: BudgetCalculatorScreenProp
   const [breeders, setBreeders] = useState<any[]>([]);
   const [loadingBreeders, setLoadingBreeders] = useState(false);
   const [breedersSearched, setBreedersSearched] = useState(false);
+  const [breedersFailed, setBreedersFailed] = useState(false);
 
   const savedState = profile?.state;
   const savedCity = profile?.city;
@@ -88,8 +89,14 @@ const BudgetCalculatorScreen = ({ embedded = false }: BudgetCalculatorScreenProp
     if (!newBreed || !effectiveCity) return;
     setLoadingBreeders(true);
     setBreedersSearched(true);
+    setBreedersFailed(false);
     try {
-      const { data } = await supabase.functions.invoke("fetch-nearby-breeders", { body: { breed: newBreed, city: effectiveCity } });
+      const { data, error } = await supabase.functions.invoke("fetch-nearby-breeders", { body: { breed: newBreed, city: effectiveCity } });
+      if (error || data?.upstream_unavailable || data?.error) {
+        setBreeders([]);
+        setBreedersFailed(true);
+        return;
+      }
       setBreeders(data?.breeders || []);
       trackEvent("nearby_search", {
         category: "breeders",
@@ -97,8 +104,12 @@ const BudgetCalculatorScreen = ({ embedded = false }: BudgetCalculatorScreenProp
         provider: data?.provider || "osm",
         cache_hit: Boolean(data?.cache_hit),
       });
-    } catch { /* ignore */ }
-    setLoadingBreeders(false);
+    } catch {
+      setBreeders([]);
+      setBreedersFailed(true);
+    } finally {
+      setLoadingBreeders(false);
+    }
   };
 
   const calculate = async () => {
@@ -281,7 +292,17 @@ const BudgetCalculatorScreen = ({ embedded = false }: BudgetCalculatorScreenProp
                     <OsmAttribution />
                   </div>
                 )}
-                {breedersSearched && !loadingBreeders && breeders.length === 0 && (
+                {breedersFailed && !loadingBreeders && (
+                  <div className="mt-3 text-center space-y-2">
+                    <p className="text-xs text-muted-foreground">
+                      Couldn&apos;t load places right now, try again in a minute
+                    </p>
+                    <Button size="sm" variant="outline" onClick={findBreeders}>
+                      Try again
+                    </Button>
+                  </div>
+                )}
+                {breedersSearched && !loadingBreeders && !breedersFailed && breeders.length === 0 && (
                   <div className="mt-3 text-xs text-muted-foreground space-y-1">
                     <p>No breeders listed in OpenStreetMap near {effectiveCity}. Consider checking local shelters or rescue groups too.</p>
                     <OsmAttribution />

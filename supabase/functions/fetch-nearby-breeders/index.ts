@@ -62,6 +62,7 @@ Deno.serve(async (req) => {
         provider: result.provider,
         cache_hit: result.cache_hit,
         attribution: result.attribution,
+        ...(result.upstream_unavailable ? { upstream_unavailable: true } : {}),
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );

@@ -5,7 +5,6 @@ export const OSM_ATTRIBUTION = "© OpenStreetMap contributors";
 export const OVERPASS_ENDPOINTS = [
   "https://overpass-api.de/api/interpreter",
   "https://overpass.private.coffee/api/interpreter",
-  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ];
 export const PHOTON_BASE = "https://photon.komoot.io";
 export const PLACES_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
@@ -413,6 +412,7 @@ export interface SearchPlacesResponse {
   stale?: boolean;
   attribution: string;
   rate_limited?: boolean;
+  upstream_unavailable?: boolean;
 }
 
 export async function searchPlacesWithCache(
@@ -532,7 +532,14 @@ export async function searchPlacesWithCache(
     };
   }
 
-  throw lastErr || new Error("Failed to fetch nearby places");
+  void lastErr;
+  return {
+    places: [],
+    provider: "osm",
+    cache_hit: false,
+    attribution: OSM_ATTRIBUTION,
+    upstream_unavailable: true,
+  };
 }
 
 function parsePhotonFeature(f: any): GeocodeResult | null {
