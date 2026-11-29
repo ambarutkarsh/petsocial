@@ -968,6 +968,24 @@ export type Database = {
           },
         ]
       }
+      geocode_cache: {
+        Row: {
+          cache_key: string
+          fetched_at: string
+          payload: Json
+        }
+        Insert: {
+          cache_key: string
+          fetched_at?: string
+          payload: Json
+        }
+        Update: {
+          cache_key?: string
+          fetched_at?: string
+          payload?: Json
+        }
+        Relationships: []
+      }
       health_logs: {
         Row: {
           created_at: string | null
@@ -2159,6 +2177,57 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      places_cache: {
+        Row: {
+          cache_key: string
+          category: string
+          fetched_at: string
+          lat_cell: number
+          lng_cell: number
+          payload: Json
+          provider: string
+          radius: number
+        }
+        Insert: {
+          cache_key: string
+          category: string
+          fetched_at?: string
+          lat_cell: number
+          lng_cell: number
+          payload: Json
+          provider?: string
+          radius: number
+        }
+        Update: {
+          cache_key?: string
+          category?: string
+          fetched_at?: string
+          lat_cell?: number
+          lng_cell?: number
+          payload?: Json
+          provider?: string
+          radius?: number
+        }
+        Relationships: []
+      }
+      places_lookup_log: {
+        Row: {
+          created_at: string
+          id: string
+          ip_hash: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          ip_hash: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          ip_hash?: string
+        }
+        Relationships: []
       }
       post_comments: {
         Row: {
