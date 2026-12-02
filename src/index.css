@@ -201,6 +201,13 @@
     overflow-x: hidden;
   }
 
+  @media (min-width: 768px) {
+    .app-root.home-shell {
+      --app-shell-max-width: 1180px;
+      max-width: var(--app-shell-max-width);
+    }
+  }
+
   /* iOS: prevent input zoom on focus by enforcing 16px+ font-size */
   input, select, textarea {
     font-size: 16px;

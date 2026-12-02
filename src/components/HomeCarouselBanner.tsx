@@ -191,8 +191,8 @@ const HomeCarouselBanner = () => {
 
   if (!current) {
     return (
-      <section aria-label="Home banner" className="-mx-5">
-        <div className="relative w-full aspect-square max-h-[160px] overflow-hidden rounded-lg bg-primary-light animate-pulse" />
+      <section aria-label="Home banner" className="-mx-5 md:-mx-8 lg:-mx-10">
+        <div className="relative w-full aspect-square max-h-[160px] md:max-h-[280px] overflow-hidden rounded-lg bg-primary-light animate-pulse" />
       </section>
     );
   }
@@ -205,8 +205,8 @@ const HomeCarouselBanner = () => {
   };
 
   return (
-    <section aria-label="Home banner" className="-mx-5">
-      <div className="relative w-full aspect-square max-h-[160px] overflow-hidden rounded-lg bg-primary-light">
+    <section aria-label="Home banner" className="-mx-5 md:-mx-8 lg:-mx-10">
+      <div className="relative w-full aspect-square max-h-[160px] md:max-h-[280px] overflow-hidden rounded-lg bg-primary-light">
         <button onClick={handleClick} className="absolute inset-0 w-full h-full block">
           {current.media_type === "video" ? (
             <video

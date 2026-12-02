@@ -1,5 +1,5 @@
 import MobileLayout from "@/components/MobileLayout";
-import SEO from "@/components/SEO";
+import SEO, { SITE } from "@/components/SEO";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -74,7 +74,7 @@ const PostDetailScreen = () => {
     image: mediaUrl || undefined,
     author: { "@type": "Person", name: authorName },
     datePublished: (post as any).created_at,
-    mainEntityOfPage: `https://petsocial.lovable.app/post/${post.id}`,
+    mainEntityOfPage: `${SITE}/post/${post.id}`,
   };
 
   return (

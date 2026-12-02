@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes, Navigate, useLocation } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { AuthProvider, useAuth } from "@/contexts/AuthContext";
+import { AuthProvider } from "@/contexts/AuthContext";
 import { UserProfileProvider } from "@/contexts/UserProfileContext";
 import { GuestPopupProvider } from "@/contexts/GuestPopupContext";
 import { ChatbotProvider } from "@/contexts/ChatbotContext";
@@ -17,8 +17,8 @@ import { supabase } from "@/integrations/supabase/client";
 import PlayScreen from "./pages/PlayScreen";
 import AuthScreen from "./pages/AuthScreen";
 import NotFound from "./pages/NotFound";
-import HomeLanding from "./pages/seo/HomeLanding";
 import ErrorBoundary from "./components/ErrorBoundary";
+import { RouteCanonical } from "@/components/SEO";
 
 import { lazy, Suspense, useEffect } from "react";
 import { trackPageView } from "@/lib/analytics";
@@ -131,17 +131,7 @@ const PageTracker = () => {
   return null;
 };
 
-const RootRoute = () => {
-  const { user, loading } = useAuth();
-  if (!loading && !user) return <HomeLanding />;
-  return (
-    <RegularUserRoute>
-      <HomeScreen />
-    </RegularUserRoute>
-  );
-};
-
-// Public marketing landing at "/"; the app itself lives at /feeds.
+// The main app homepage lives at "/"; legacy landing URLs redirect here.
 const App = () => (
   <ErrorBoundary>
   <QueryClientProvider client={queryClient}>
@@ -153,12 +143,14 @@ const App = () => (
           <GuestPopupProvider>
           <ChatbotProvider>
           <PageTracker />
+          <RouteCanonical />
           <Chatbot />
           <ChatbotLauncher />
           <Suspense fallback={<div className="min-h-screen bg-background" />}>
           <Routes>
-            <Route path="/" element={<RootRoute />} />
-            <Route path="/welcome" element={<HomeLanding />} />
+            <Route path="/" element={<RegularUserRoute><HomeScreen /></RegularUserRoute>} />
+            <Route path="/home" element={<Navigate to="/" replace />} />
+            <Route path="/welcome" element={<Navigate to="/" replace />} />
             <Route path="/dog-care" element={<CarePage slug="dog-care" />} />
             <Route path="/cat-care" element={<CarePage slug="cat-care" />} />
             <Route path="/fish-care" element={<CarePage slug="fish-care" />} />
@@ -184,7 +176,6 @@ const App = () => (
             <Route path="/complete-registration" element={<RegularUserRoute><CompleteRegistrationScreen /></RegularUserRoute>} />
 
             {/* Public to guests with feature gating: Feeds, Hub, Shop. Admin is redirected to /admin. */}
-            <Route path="/home" element={<RegularUserRoute><HomeScreen /></RegularUserRoute>} />
             <Route path="/feeds" element={<RegularUserRoute><PlayScreen /></RegularUserRoute>} />
             <Route path="/nearby" element={<RegularUserRoute><NearbyScreen /></RegularUserRoute>} />
             <Route path="/nearby/:category" element={<RegularUserRoute><NearbyScreen /></RegularUserRoute>} />
@@ -286,7 +277,7 @@ const App = () => (
             <Route path="/health/budget" element={<Navigate to="/hub/budget" replace />} />
             <Route path="/health/order" element={<ProtectedRoute><OrderNowScreen /></ProtectedRoute>} />
 
-            <Route path="*" element={<Navigate to="/home" replace />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           </Suspense>
           </ChatbotProvider>

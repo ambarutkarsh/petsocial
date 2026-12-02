@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useLocation } from "react-router-dom";
 
 interface SEOProps {
   title: string;
@@ -8,15 +9,15 @@ interface SEOProps {
   jsonLd?: object | object[];
 }
 
-const SITE = "https://petsocial.lovable.app";
+const SITE = "https://petosauras.com";
 const DEFAULT_IMAGE = `${SITE}/petosauras-logo-new.png`;
 
 const setMeta = (selector: string, attr: string, value: string) => {
   let el = document.head.querySelector<HTMLMetaElement>(selector);
   if (!el) {
     el = document.createElement("meta");
-    const [k, v] = selector.replace(/[\[\]"]/g, "").split("=");
-    el.setAttribute(k, v);
+    const match = selector.match(/^meta\[(name|property)="([^"]+)"\]$/);
+    if (match) el.setAttribute(match[1], match[2]);
     document.head.appendChild(el);
   }
   el.setAttribute(attr, value);
@@ -32,16 +33,35 @@ const setLink = (rel: string, href: string) => {
   el.setAttribute("href", href);
 };
 
+export const getCanonicalUrl = (path = "/") => {
+  const rawPath = path || "/";
+  const pathname = rawPath.startsWith("http") ? new URL(rawPath).pathname : rawPath;
+  return `${SITE}${pathname.startsWith("/") ? pathname : `/${pathname}`}`;
+};
+
+export const applyRouteCanonical = (pathname: string) => {
+  const url = getCanonicalUrl(pathname);
+  setLink("canonical", url);
+  setMeta('meta[property="og:url"]', "content", url);
+  return url;
+};
+
+/** Keeps canonical and og:url correct even on routes without a page-level SEO component. */
+export const RouteCanonical = () => {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    applyRouteCanonical(pathname);
+  }, [pathname]);
+
+  return null;
+};
+
 const SEO = ({ title, description, canonical, image, jsonLd }: SEOProps) => {
   useEffect(() => {
     document.title = title;
     setMeta('meta[name="description"]', "content", description);
-    const url = canonical
-      ? canonical.startsWith("http")
-        ? canonical
-        : `${SITE}${canonical}`
-      : window.location.href;
-    setLink("canonical", url);
+    const url = applyRouteCanonical(canonical || window.location.pathname);
 
     const img = image || DEFAULT_IMAGE;
     setMeta('meta[property="og:title"]', "content", title);

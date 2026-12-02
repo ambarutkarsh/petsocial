@@ -1,4 +1,5 @@
 import PublicSeoPage from "@/components/seo/PublicSeoPage";
+import { SITE } from "@/components/SEO";
 
 type CareDef = {
   slug: string;
@@ -90,14 +91,14 @@ export const CarePage = ({ slug }: { slug: keyof typeof CARE_PAGES }) => {
     "@type": "Article",
     headline: def.h1,
     description: def.description,
-    mainEntityOfPage: `https://petsocial.lovable.app/${def.slug}`,
+    mainEntityOfPage: `${SITE}/${def.slug}`,
     author: { "@type": "Organization", name: "Petosauras" },
     publisher: {
       "@type": "Organization",
       name: "Petosauras",
       logo: {
         "@type": "ImageObject",
-        url: "https://petsocial.lovable.app/petosauras-logo-new.png",
+        url: `${SITE}/petosauras-logo-new.png`,
       },
     },
     about: def.breadcrumbLabel,

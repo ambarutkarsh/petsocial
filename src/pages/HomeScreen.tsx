@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { PawPrint, MapPin, Users as UsersIcon, Wallet, Plus, Calendar, Stethoscope, Scale, ArrowRight, Bell } from "lucide-react";
 
@@ -7,7 +7,7 @@ import MobileLayout from "@/components/MobileLayout";
 import BottomNav from "@/components/BottomNav";
 import HomeCarouselBanner from "@/components/HomeCarouselBanner";
 import QuickTipOfTheDay from "@/components/QuickTipOfTheDay";
-import SEO from "@/components/SEO";
+import SEO, { SITE } from "@/components/SEO";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUserProfile } from "@/contexts/UserProfileContext";
 import { supabase } from "@/integrations/supabase/client";
@@ -24,6 +24,33 @@ const FEATURE_CARDS = [
   { key: "places", title: "Pet-Friendly Places", Icon: MapPin, path: "/nearby?tab=places" },
   { key: "community", title: "Pet Community", Icon: UsersIcon, path: "/feeds" },
   { key: "budget", title: "Pet Budget", Icon: Wallet, path: "/hub/budget" },
+];
+
+const CARE_GUIDES = [
+  { to: "/dog-care", label: "Dog Care" },
+  { to: "/cat-care", label: "Cat Care" },
+  { to: "/fish-care", label: "Fish Care" },
+  { to: "/bird-care", label: "Bird Care" },
+  { to: "/reptile-care", label: "Reptile Care" },
+];
+
+const HOME_JSON_LD = [
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: "Petosauras",
+    url: SITE + "/",
+    applicationCategory: "LifestyleApplication",
+    operatingSystem: "Web",
+    offers: { "@type": "Offer", price: "0", priceCurrency: "INR" },
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    name: "Petosauras",
+    url: SITE + "/",
+    logo: SITE + "/petosauras-logo-new.png",
+  },
 ];
 
 // Category → fallback Unsplash image (cropped square)
@@ -140,24 +167,29 @@ const HomeScreen = () => {
   const fmtDate = (d?: string) => (d ? new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—");
 
   return (
-    <MobileLayout>
+    <MobileLayout className="home-shell">
       <SEO
-        title="My Pet Dashboard | Petosauras"
-        description="Your personal Petosauras dashboard — quick access to pet services, nearby places, your pet community feed and budget tools."
-        canonical="/home"
+        title="Petosauras | All-in-One Pet App for Pet Parents in India"
+        description="India's all-in-one pet app — share pet moments, track health records, find vets, store vaccination cards, and join the pet community."
+        canonical="/"
+        jsonLd={HOME_JSON_LD}
       />
-      <div className="pb-28 px-5 pt-4 space-y-5 bg-background min-h-screen">
+      <div className="home-page pb-28 md:pb-32 px-5 md:px-8 lg:px-10 pt-4 md:pt-8 space-y-5 md:space-y-8 bg-background min-h-screen">
+        <header className="pt-1 md:pt-3">
+          <h1 className="max-w-3xl font-heading font-bold text-2xl md:text-4xl lg:text-[42px] leading-tight text-foreground">
+            Your pet's health, community and nearby places in one free app
+          </h1>
+          <div className="mt-4 md:mt-5">
+            <h2 className="font-heading font-bold text-xl md:text-2xl leading-tight">Hi, {greetingName}! 👋</h2>
+            <p className="text-sm md:text-base text-muted-foreground font-body mt-1">What would you like to do today?</p>
+          </div>
+        </header>
+
         {/* Top carousel banner */}
         <HomeCarouselBanner />
 
-        {/* Greeting */}
-        <div>
-          <h1 className="font-heading font-bold text-2xl leading-tight">Hi, {greetingName}! 👋</h1>
-          <p className="text-sm text-muted-foreground font-body mt-1">What would you like to do today?</p>
-        </div>
-
         {/* 4 feature pill cards — compact */}
-        <section className="grid grid-cols-4 gap-2.5">
+        <section className="grid grid-cols-4 gap-2.5 md:gap-4">
           {FEATURE_CARDS.map(({ key, title, Icon, path }) => {
             const words = title.split(" ");
             const line1 = words[0];
@@ -166,7 +198,7 @@ const HomeScreen = () => {
               <button
                 key={key}
                 onClick={() => navigate(path)}
-                className="rounded-lg bg-primary-light px-2 py-2 flex flex-col items-center justify-center gap-1 h-[92px] hover:shadow-petosauras transition-shadow"
+                className="rounded-lg bg-primary-light px-2 py-2 flex flex-col items-center justify-center gap-1 md:gap-2 h-[92px] md:h-[112px] hover:shadow-petosauras transition-shadow"
               >
                 <Icon size={22} className="text-primary" strokeWidth={1.8} fill="currentColor" />
                 <span className="font-heading font-bold text-[11px] text-foreground text-center leading-[1.15]">
@@ -183,6 +215,8 @@ const HomeScreen = () => {
           })}
         </section>
 
+        <div className="md:grid md:grid-cols-[minmax(0,1.25fr)_minmax(300px,0.75fr)] md:gap-6 md:items-start">
+        <div>
         {/* My Pets / Guest CTAs */}
         {isGuest ? (
           <section className="space-y-3">
@@ -297,12 +331,14 @@ const HomeScreen = () => {
             )}
           </section>
         )}
+        </div>
 
+        <div className="mt-5 md:mt-0 space-y-3 md:space-y-4">
         {/* Quick Tip of the Day */}
         <QuickTipOfTheDay />
 
         {/* Flappy Pet + DinoFy banners */}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-1 xl:grid-cols-2 gap-3">
           <button
             onClick={() => navigate("/game/flappy-pet")}
             className="rounded-lg overflow-hidden text-left relative h-[88px] border border-border shadow-sm"
@@ -345,6 +381,8 @@ const HomeScreen = () => {
             </div>
           </button>
         </div>
+        </div>
+        </div>
 
         {/* Near You */}
         <section>
@@ -352,7 +390,7 @@ const HomeScreen = () => {
             <h2 className="font-heading font-bold text-base">Near You</h2>
             <button onClick={() => navigate("/nearby")} className="text-xs font-body font-bold text-primary">View all</button>
           </div>
-          <div className="flex gap-3 overflow-x-auto no-scrollbar -mx-1 px-1">
+          <div className="flex gap-3 md:gap-5 overflow-x-auto no-scrollbar -mx-1 px-1 md:mx-0 md:px-0 md:grid md:grid-cols-3 md:overflow-visible">
             {(nearby.length > 0
               ? nearby
               : [
@@ -364,7 +402,7 @@ const HomeScreen = () => {
               <button
                 key={n.id}
                 onClick={() => navigate("/nearby")}
-                className="shrink-0 w-[140px] text-left"
+                className="shrink-0 w-[140px] md:w-full text-left"
               >
                 <div className="w-full aspect-square rounded-lg bg-primary-light overflow-hidden">
                   <img
@@ -395,7 +433,7 @@ const HomeScreen = () => {
             <button onClick={() => navigate("/learn")} className="text-xs font-body font-bold text-primary">View all</button>
           </div>
           {blogsLoading ? (
-            <div className="flex gap-3 overflow-x-auto no-scrollbar -mx-1 px-1">
+            <div className="flex gap-3 md:gap-5 overflow-x-auto no-scrollbar -mx-1 px-1 md:mx-0 md:px-0 md:grid md:grid-cols-3 md:overflow-visible">
               {[0, 1, 2].map((i) => (
                 <div key={i} className="shrink-0 w-[150px] rounded-lg bg-card border border-border overflow-hidden">
                   <div className="w-full aspect-[4/3] bg-primary-light animate-pulse" />
@@ -409,12 +447,12 @@ const HomeScreen = () => {
           ) : blogs.length === 0 ? (
             <p className="text-xs text-muted-foreground font-body">No articles yet.</p>
           ) : (
-            <div className="flex gap-3 overflow-x-auto no-scrollbar -mx-1 px-1">
+            <div className="flex gap-3 md:gap-5 overflow-x-auto no-scrollbar -mx-1 px-1 md:mx-0 md:px-0 md:grid md:grid-cols-3 md:overflow-visible">
               {blogs.map((b: any) => (
                 <button
                   key={b.id}
                   onClick={() => navigate(`/hub/learn/knowledge-base/${b.slug}`)}
-                  className="shrink-0 w-[150px] text-left rounded-lg bg-card border border-border overflow-hidden shadow-sm"
+                  className="shrink-0 w-[150px] md:w-full text-left rounded-lg bg-card border border-border overflow-hidden shadow-sm"
                 >
                   <div className="w-full aspect-[4/3] bg-primary-light overflow-hidden">
                     <img
@@ -437,6 +475,26 @@ const HomeScreen = () => {
               ))}
             </div>
           )}
+        </section>
+
+        <section aria-labelledby="pet-care-guides-title" className="pt-2 md:pt-5">
+          <div className="mb-3 md:mb-5">
+            <h2 id="pet-care-guides-title" className="font-heading font-bold text-xl md:text-2xl">Pet care guides</h2>
+            <p className="text-sm text-muted-foreground font-body mt-1">Practical care advice for every kind of companion.</p>
+          </div>
+          <ul className="grid sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+            {CARE_GUIDES.map((guide) => (
+              <li key={guide.to}>
+                <Link
+                  to={guide.to}
+                  className="group flex items-center justify-between gap-3 rounded-xl bg-card border border-border p-4 md:p-5 text-primary font-heading font-bold shadow-sm hover:bg-primary-light transition-colors"
+                >
+                  <span>{guide.label}</span>
+                  <ArrowRight size={17} className="shrink-0 transition-transform group-hover:translate-x-0.5" />
+                </Link>
+              </li>
+            ))}
+          </ul>
         </section>
       </div>
       <BottomNav />

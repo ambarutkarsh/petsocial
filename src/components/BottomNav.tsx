@@ -18,7 +18,7 @@ interface NavItem {
 const navItems: NavItem[] = [
   { icon: Users, label: "Community", path: "/feeds", event: "bottom_nav_community_tap", match: ["/feeds", "/play", "/feed"] },
   { icon: MapPin, label: "NearBy", path: "/nearby", event: "bottom_nav_nearby_tap", match: ["/nearby"] },
-  { icon: Home, label: "Home", path: "/home", event: "bottom_nav_home_tap", match: ["/home"], isFab: true },
+  { icon: Home, label: "Home", path: "/", event: "bottom_nav_home_tap", match: ["/"], isFab: true },
   { icon: LayoutGrid, label: "eHub", path: "/hub", event: "bottom_nav_ehub_tap", match: ["/hub", "/care", "/forum", "/community"] },
   { icon: PawPrint, label: "MyPet", path: "/mypet", event: "bottom_nav_mypet_tap", match: ["/mypet", "/health"], requiresAuth: true },
 ];
@@ -42,7 +42,7 @@ const BottomNav = (_props: BottomNavProps) => {
     <nav
       className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full bg-card border-t border-border shadow-[0_-4px_24px_rgba(123,94,167,0.08)]"
       style={{
-        maxWidth: 480,
+        maxWidth: "var(--app-shell-max-width, 480px)",
         minHeight: "calc(64px + env(safe-area-inset-bottom, 0px))",
         paddingBottom: "env(safe-area-inset-bottom, 0px)",
         zIndex: 1000,

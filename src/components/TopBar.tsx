@@ -47,7 +47,7 @@ const TopBar = () => {
       <header
         className="fixed top-0 left-1/2 -translate-x-1/2 w-full bg-card border-b border-border"
         style={{
-          maxWidth: 480,
+          maxWidth: "var(--app-shell-max-width, 480px)",
           minHeight: "calc(56px + env(safe-area-inset-top, 0px))",
           paddingTop: "env(safe-area-inset-top, 0px)",
           zIndex: 1000,
@@ -56,7 +56,7 @@ const TopBar = () => {
       >
         <div className="h-14 px-4 flex items-center justify-between">
           <button
-            onClick={() => navigate("/home")}
+            onClick={() => navigate("/")}
             aria-label="Petosauras home"
             className="flex items-center"
           >
